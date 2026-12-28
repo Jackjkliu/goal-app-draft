@@ -1,0 +1,20 @@
+assets/fonts/
+node_modules/
+.expo/
+.npm/
+dist/
+*.log
+expo-env.d.ts
+
+# Local planning notes stay private
+/*.md
+!/README.md
+
+# Local secrets
+.env*
+*.pem
+*.key
+*.p8
+*.p12
+*.jks
+*.keystore
