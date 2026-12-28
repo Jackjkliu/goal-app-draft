@@ -1,0 +1,173 @@
+import { test, before, beforeEach, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+
+// Runs the real migration in local Postgres. Only Supabase's sign-in is stubbed.
+const owner = '00000000-0000-4000-8000-000000000001';
+const pal = '00000000-0000-4000-8000-000000000002';
+const stranger = '00000000-0000-4000-8000-000000000003';
+const goal = '00000000-0000-4000-8000-0000000000aa';
+const tables = ['profiles', 'pals', 'invites', 'goals', 'goal_shares', 'entries'];
+let db: PGlite;
+
+before(async () => {
+  db = new PGlite();
+  await db.exec(`
+    create role anon; create role authenticated;
+    create schema auth; grant usage on schema auth to anon, authenticated;
+    create table auth.users (id uuid primary key);
+    create function auth.uid() returns uuid language sql stable
+      as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+    -- Match Supabase's permissive defaults, so a missing revoke fails here too.
+    alter default privileges in schema public grant all on tables to anon, authenticated;
+    alter default privileges in schema public grant all on functions to anon, authenticated;
+  `);
+  await db.exec(
+    readFileSync(new URL('../supabase/migrations/0001_shared_goals.sql', import.meta.url), 'utf8'),
+  );
+});
+after(() => db.close());
+
+async function as<T = Record<string, unknown>>(user: string | null, sql: string, args: unknown[] = []) {
+  return db.transaction(async (tx) => {
+    await tx.query("select set_config('request.jwt.claim.sub', $1, true)", [user ?? '']);
+    await tx.exec('set local role ' + (user ? 'authenticated' : 'anon'));
+    return (await tx.query<T>(sql, args)).rows;
+  });
+}
+const count = async (user: string, table: string) => (await as(user, `select id from ${table}`)).length;
+const share = () => as(owner, 'insert into goal_shares (goal_id, pal) values ($1, $2)', [goal, pal]);
+const invite = async () => (await as<{ token: string }>(owner, 'select create_invite() as token'))[0].token;
+const accept = (user: string, token: string) => as(user, 'select accept_invite($1)', [token]);
+const denied = /permission denied|row-level security/;
+
+beforeEach(async () => {
+  await db.exec('delete from auth.users');
+  for (const [id, name] of [[owner, 'June'], [pal, 'Mira'], [stranger, 'Rowan']]) {
+    await db.query('insert into auth.users values ($1)', [id]);
+    await as(id, 'insert into profiles (id, username) values ($1, $2)', [id, name]);
+  }
+  await as(owner, "insert into goals (id, title) values ($1, 'Learn to kayak')", [goal]);
+  await as(owner, "insert into entries (goal_id, week_start, met) values ($1, '2026-12-21', true)", [goal]);
+  await accept(pal, await invite());
+});
+
+test('a new goal is private, even from a pal', async () => {
+  assert.equal(await count(owner, 'goals'), 1);
+  assert.equal(await count(pal, 'goals'), 0);
+  assert.equal(await count(pal, 'entries'), 0);
+});
+
+test('sharing shows the goal to that pal only', async () => {
+  await share();
+  assert.equal(await count(pal, 'goals'), 1);
+  for (const table of ['goals', 'entries']) assert.equal(await count(stranger, table), 0);
+  for (const table of ['goal_shares', 'pals'])
+    assert.equal((await as(stranger, `select * from ${table}`)).length, 0);
+  assert.deepEqual(await as(stranger, 'select username from profiles'), [{ username: 'Rowan' }]);
+});
+
+test('signed-out visitors are refused everywhere', async () => {
+  for (const table of tables) await assert.rejects(as(null, `select 1 from ${table}`), denied);
+  await assert.rejects(as(null, 'select create_invite()'), denied);
+  await assert.rejects(as(null, "select accept_invite('x')"), denied);
+});
+
+test('a pal can read but not change a shared goal', async () => {
+  await share();
+  await as(pal, "update goals set title = 'Changed'");
+  await as(pal, 'delete from goals');
+  assert.deepEqual(await as(owner, 'select title from goals'), [{ title: 'Learn to kayak' }]);
+  await assert.rejects(
+    as(pal, "insert into entries (goal_id, week_start, met) values ($1, '2026-12-28', true)", [goal]),
+    denied,
+  );
+});
+
+test('people cannot share with a stranger or let themselves in', async () => {
+  const sql = 'insert into goal_shares (goal_id, pal) values ($1, $2)';
+  await assert.rejects(as(owner, sql, [goal, stranger]), denied);
+  await assert.rejects(as(stranger, sql, [goal, stranger]), denied);
+  await assert.rejects(as(pal, sql, [goal, pal]), denied);
+  await assert.rejects(as(stranger, 'insert into pals values ($1, $2)', [owner, stranger]), denied);
+});
+
+test('owners cannot forge server dates or create goals for someone else', async () => {
+  await assert.rejects(
+    as(owner, "insert into goal_shares (goal_id, pal, shared_at) values ($1, $2, '2020-01-01')", [goal, pal]),
+    denied,
+  );
+  await assert.rejects(as(stranger, "insert into goals (owner, title) values ($1, 'x')", [owner]), denied);
+});
+
+test('unsharing removes access straight away', async () => {
+  await share();
+  await as(owner, 'delete from goal_shares');
+  assert.equal(await count(pal, 'goals'), 0);
+  assert.equal(await count(pal, 'entries'), 0);
+});
+
+test('either person ending the friendship ends its shares', async () => {
+  await share();
+  await as(pal, 'delete from pals');
+  assert.equal(await count(pal, 'goals'), 0);
+  assert.equal((await as(owner, 'select * from goal_shares')).length, 0);
+});
+
+test('invites work once, and not after expiry, revocation or for yourself', async () => {
+  const invalid = /no longer valid/;
+  const used = await invite();
+  await assert.rejects(accept(owner, used), invalid);
+  await accept(stranger, used);
+  await assert.rejects(accept(pal, used), invalid);
+
+  const expired = await invite();
+  await db.exec("update invites set expires_at = now() - interval '1 second' where accepted_at is null");
+  await assert.rejects(accept(stranger, expired), invalid);
+
+  const revoked = await invite();
+  await as(owner, 'delete from invites');
+  await assert.rejects(accept(stranger, revoked), invalid);
+  await assert.rejects(as(owner, 'select token_hash from invites'), denied);
+});
+
+test('deleting an account removes its goals, check-ins and shares', async () => {
+  await share();
+  await db.query('delete from auth.users where id = $1', [owner]);
+  for (const table of ['goals', 'entries', 'goal_shares', 'pals', 'invites'])
+    assert.equal((await db.query(`select 1 from ${table}`)).rows.length, 0);
+});
+
+// Check in for the week that is `offset` weeks from now.
+async function checkIn(offset: number) {
+  const { rows } = await db.query<{ week: string }>(
+    "select (date_trunc('week', now()) + $1 * interval '7 days')::date::text as week",
+    [offset],
+  );
+  await as(owner, 'insert into entries (goal_id, week_start, met) values ($1, $2, true)', [
+    goal,
+    rows[0].week,
+  ]);
+  return rows[0].week;
+}
+const weeksSeen = async (user: string) =>
+  (await as<{ week: string }>(user, 'select week_start::text as week from entries order by 1')).map((r) => r.week);
+
+test('pals see check-ins from the week of sharing onward', async () => {
+  await as(owner, 'delete from entries');
+  const last = await checkIn(-1);
+  const current = await checkIn(0);
+  await share();
+  const next = await checkIn(1);
+  assert.deepEqual(await weeksSeen(pal), [current, next]);
+  assert.deepEqual(await weeksSeen(owner), [last, current, next]);
+  assert.deepEqual(await weeksSeen(stranger), []);
+});
+
+test('filling in an older week after sharing keeps it private', async () => {
+  await as(owner, 'delete from entries');
+  await share();
+  await checkIn(-1);
+  assert.deepEqual(await weeksSeen(pal), []);
+});
