@@ -5,6 +5,7 @@ import type { Backend, CheckInFields, GoalFields, Home, SharedGoal, Notice } fro
 import { Artwork, Icon } from './Artwork';
 import { active, candidates, type Group } from './groupRules';
 import { Coach, coaching } from './Coach';
+import { Help } from './Help';
 import { Ideas } from './Ideas';
 import { PalPicker } from './PalPicker';
 import { Entries, Sharing, groupOf, type Audience as Watchers } from './SharedGoal';
@@ -66,7 +67,7 @@ type Screen =
   | 'list' | 'new' | 'edit' | 'detail' | 'check' | 'deleteGoal'
   | 'invite' | 'settings' | 'deleteAccount' | 'profile' | 'notices' | 'clearNotices'
   | 'nudge' | 'removePal' | 'group' | 'groupForm' | 'groupGoal' | 'groupSettings'
-  | 'person' | 'friends' | 'picker' | 'block' | 'report' | 'privacy' | 'recovery' | 'coach' | 'chat' | 'nudges'
+  | 'person' | 'friends' | 'picker' | 'block' | 'report' | 'privacy' | 'recovery' | 'coach' | 'chat' | 'nudges' | 'help'
   | 'groupGoalPage' | 'groupGoalForm';
 
 // Screens with unsaved words in them don't refresh underneath the person typing.
@@ -460,7 +461,11 @@ export function Together({
       );
     if (screen === 'settings')
       return (
-        <Page title="Settings" back={() => go('list')}>
+        <Page
+          title="Settings"
+          back={() => go('list')}
+          action={<Button compact icon="help" label="How it works" onPress={() => go('help')} />}
+        >
           <Look />
           {!practicing && (
             <View style={[ui.panel, { backgroundColor: c.surface }]}>
@@ -489,6 +494,7 @@ export function Together({
           </View>
         </Page>
       );
+    if (screen === 'help') return <Help back={() => go('settings')} />;
     if (screen === 'coach') {
       const about = home!.goals.find((g) => g.mine && g.id === topic);
       return (

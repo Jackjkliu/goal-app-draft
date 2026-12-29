@@ -28,6 +28,7 @@ const icons = {
   flame: 'M12 2c1 6-5 6-4 11-2-1-2-3-2-4-6 9 0 13 6 13s13-7 0-20Z M12 14q-6 7 0 7t0-7Z',
   goal: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 12h.1',
   trophy: 'M7 3h10v7a5 5 0 0 1-10 0zM7 5H3v1a4 4 0 0 0 4 4M17 5h4v1a4 4 0 0 1-4 4M12 15v4M8 21h8M10 19h4',
+  help: 'M8 8.5a4 4 0 1 1 6 3.5c-1.5.9-2 1.6-2 3.2M12 20h.1',
   photo: 'M3 4h18v16H3zM3 17l5-5 4 4 4-6 5 7M9 8a1 1 0 1 1-2 0 1 1 0 1 1 2 0',
 };
 export type SymbolName = keyof typeof icons;
