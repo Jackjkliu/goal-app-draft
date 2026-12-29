@@ -297,7 +297,7 @@ export function Together({
             disabled={busy}
             onPress={() =>
               run(async () => {
-                setLink(inviteLink(location.origin, await backend.createInvite()));
+                setLink(inviteLink(location.origin + location.pathname, await backend.createInvite()));
                 show('invite');
               })
             }

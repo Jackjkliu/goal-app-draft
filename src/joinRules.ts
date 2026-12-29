@@ -18,7 +18,8 @@ export function nameProblem(name: string): string | null {
 }
 
 // The secret sits after # so browsers never send it to the web server.
-export const inviteLink = (origin: string, token: string) => origin + '/join#' + token;
+// page is the address of the joining screen, wherever the app is hosted.
+export const inviteLink = (page: string, token: string) => page + '#' + token;
 export const readInvite = (hash: string) => hash.replace(/^#/, '') || undefined;
 
 // What a friend receives. Change the wording here.

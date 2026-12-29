@@ -12,14 +12,14 @@ test('an invite is the way in, and members can answer another one', () => {
 });
 
 test('the invite message says who it is from and ends with the link', () => {
-  const link = inviteLink('https://example.com', 'secret');
+  const link = inviteLink('https://example.com/goals/join', 'secret');
   const message = inviteMessage('李伟', link);
   assert.ok(message.includes('李伟') && message.endsWith(' ' + link));
 });
 
 test('the invite secret stays out of the address sent to the server', () => {
-  const url = new URL(inviteLink('https://example.com', 'secret'));
-  assert.equal(url.pathname + url.search, '/join');
+  const url = new URL(inviteLink('https://example.com/goals/join', 'secret'));
+  assert.equal(url.pathname + url.search, '/goals/join');
   assert.equal(readInvite(url.hash), 'secret');
   assert.equal(readInvite(''), undefined);
 });
