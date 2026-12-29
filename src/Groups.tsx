@@ -129,7 +129,7 @@ export function GroupCards({ data, cards, open }: Base & { open: (g: Group) => v
   );
 }
 
-function ReactionButton({
+export function ReactionButton({
   label,
   active,
   press,

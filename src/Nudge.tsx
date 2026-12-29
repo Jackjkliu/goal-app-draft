@@ -1,12 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { AccessibilityInfo, Platform, View } from 'react-native';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { NudgeStar, duration } from './NudgeStar';
 import { Artwork } from './Artwork';
 import { Photo } from './Forms';
-import { Avatar } from './NetworkUI';
 import { Label, Page, Field, Button, ui } from './ui';
-import type { Draft, Picture } from './data';
+import type { Picture } from './data';
 import { usePalette } from './theme';
 
 export type Note = { message: string; quote: string; image?: Picture };
@@ -30,17 +29,22 @@ function useNudgeMotion() {
 }
 
 export function Nudge({
-  data,
+  face,
   name,
   previous,
   back,
   send,
+  footnote = 'Preview only. This stays on your phone and won’t send a message.',
+  notice,
 }: {
-  data: Draft;
+  face: ReactNode;
   name: string;
   previous?: Note;
   back: () => void;
-  send: (note: Note) => void;
+  // Resolve to false to stay here, for example when sending failed.
+  send: (note: Note) => void | Promise<boolean>;
+  footnote?: string;
+  notice?: ReactNode;
 }) {
   const c = usePalette();
   const [note, set] = useState<Note>(
@@ -50,11 +54,19 @@ export function Nudge({
   const [quote, attach] = useState(!!previous?.quote);
   const [sending, start] = useState(false);
   const reduced = useNudgeMotion();
+  // The latest send, without a new one restarting the timer and sending twice.
+  const latest = useRef(send);
+  latest.current = send;
   useEffect(() => {
     if (!sending) return;
-    const timer = setTimeout(() => send(note), reduced ? 580 : duration + 20);
+    const timer = setTimeout(
+      async () => {
+        if ((await latest.current(note)) === false) start(false);
+      },
+      reduced ? 580 : duration + 20,
+    );
     return () => clearTimeout(timer);
-  }, [sending, note, send, reduced]);
+  }, [sending, note, reduced]);
   return (
     <Page
       key={review ? 'preview' : 'edit'}
@@ -63,7 +75,7 @@ export function Nudge({
       back={back}
     >
       <View style={ui.row}>
-        <Avatar data={data} name={name} n={48} />
+        {face}
         <View style={ui.fill}>
           <Label color={c.muted} kind="label">
             To
@@ -84,8 +96,9 @@ export function Nudge({
             {sending && <NudgeStar reduced={reduced} />}
           </View>
           <Label color={c.muted} kind="label">
-            Preview only. This stays on your phone and won’t send a message.
+            {footnote}
           </Label>
+          {notice}
           <Button
             primary
             disabled={sending}

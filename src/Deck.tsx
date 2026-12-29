@@ -1,6 +1,6 @@
 import { Pressable } from './ui';
 import { useState } from 'react';
-import { Bell } from './NetworkUI';
+import { Avatar, Bell } from './NetworkUI';
 import { Identity } from './ProfileEditor';
 import type { Draft } from './data';
 import { fadeIn } from './ui';
@@ -187,7 +187,11 @@ export function Deck({
         contentContainerStyle={{ paddingHorizontal: s.side, paddingBottom: s.wide, gap: s.lg }}
       >
         <View style={ui.tight}>
-          <Identity data={{ ...data, goals: cards }} friends={friends} />
+          <Identity
+            data={{ ...data, goals: cards }}
+            face={<Avatar data={data} name="me" n={76} />}
+            friends={friends}
+          />
           <View style={ui.row}>
             <View style={ui.fill}>
               <Button label="Edit profile" icon="edit" onPress={editProfile} />

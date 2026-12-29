@@ -2,18 +2,27 @@ import type { ReactNode } from 'react';
 import { Platform, View } from 'react-native';
 import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 import type { Home, SharedGoal } from './backend';
-import { Icon } from './Artwork';
+import { Artwork, Icon } from './Artwork';
 import type { Goal } from './data';
 import { Card, type Actions } from './Deck';
 import { feed, isNewCheckIn, type Seen } from './news';
-import { goals as colors, goalText, radius, space as s, usePalette } from './theme';
+import { Bell, Switcher } from './NetworkUI';
+import { Identity } from './ProfileEditor';
+import { Reactions, groupOf } from './SharedGoal';
+import { Face, Who } from './SharedPeople';
+import { goals as colors, radius, space as s, usePalette } from './theme';
 import { Button, Label, Pressable, TabTitle, fadeIn, ui } from './ui';
 import { streak, streakRisk, targetFor, weekLabel, weeksAgo } from './weeks';
 
 export const colorOf = (goal: { color: string }) =>
   goal.color in colors ? (goal.color as Goal['color']) : 'moss';
-export const palNames = (goal: SharedGoal, home: Home) =>
-  home.pals.filter((p) => goal.sharedWith.includes(p.id)).map((p) => p.name);
+// The pals and groups that can see one of your goals.
+export const audience = (goal: SharedGoal, home: Home) => [
+  ...home.pals.filter((p) => goal.sharedWith.includes(p.id)).map((p) => p.name),
+  ...home.groups
+    .filter((g) => g.members.some((m) => m.id === home.id && m.goal === goal.id))
+    .map((g) => g.name),
+];
 
 // The card stack was designed around the preview's goals. This fits a real one to it.
 const asCard = (goal: SharedGoal, home: Home, week: string): Goal => ({
@@ -21,35 +30,11 @@ const asCard = (goal: SharedGoal, home: Home, week: string): Goal => ({
   title: goal.title,
   target: targetFor(goal, week),
   color: colorOf(goal),
-  pals: palNames(goal, home),
+  image: goal.photo?.uri ? goal.photo : undefined,
+  pals: audience(goal, home),
   groups: [],
-  entries: goal.checkIns.map((entry) => ({ ...entry, week: weeksAgo(entry.week, week) })),
+  entries: goal.checkIns.map(({ photo: _, reactions: __, ...entry }) => ({ ...entry, week: weeksAgo(entry.week, week) })),
 });
-
-// Stands in for a photo until people can add one.
-function Initial({ name, n = 44 }: { name: string; n?: number }) {
-  const all = Object.values(colors);
-  const letters = [...name];
-  const pick = letters.reduce((sum, letter) => sum + letter.codePointAt(0)!, 0) % all.length;
-  return (
-    <View
-      aria-hidden
-      style={{
-        width: n,
-        height: n,
-        borderRadius: n / 2,
-        backgroundColor: all[pick],
-        alignItems: 'center',
-        justifyContent: 'center',
-        flexShrink: 0,
-      }}
-    >
-      <Label kind={n > 60 ? 'title' : 'heading'} color={goalText}>
-        {letters[0]?.toUpperCase()}
-      </Label>
-    </View>
-  );
-}
 
 function Tab({ title, actions, children }: { title: string; actions: ReactNode; children: ReactNode }) {
   return (
@@ -82,8 +67,8 @@ export function StreakRisk({ text }: { text: string }) {
 
 export function Audience({ goal, home, hint }: { goal: SharedGoal; home: Home; hint?: boolean }) {
   const c = usePalette();
-  const names = palNames(goal, home);
-  const onlyYou = hint && home.pals.length ? 'Only you. Open to share' : 'Only you';
+  const names = audience(goal, home);
+  const onlyYou = hint && (home.pals.length || home.groups.length) ? 'Only you. Open to share' : 'Only you';
   return (
     <View style={ui.row}>
       <Icon name={!goal.mine || names.length ? 'people' : 'lock'} color={c.muted} n={16} />
@@ -138,6 +123,7 @@ export function GoalsTab({
       title="Goals"
       actions={
         <>
+          <Bell />
           <Button compact icon="settings" label="Settings" onPress={settings} />
           <Button compact primary icon="add" label="Add goal" onPress={add} />
         </>
@@ -161,34 +147,41 @@ export function GoalsTab({
           const target = targetFor(g, week);
           return (
             <View key={g.id} style={[ui.panel, { backgroundColor: c.surface }]}>
+              <View style={ui.row}>
+                <Who home={home} id={g.ownerId} n={40}>
+                  <View style={ui.fill}>
+                    <Label>{g.mine ? 'You' : g.owner}</Label>
+                    {g.mine ? (
+                      <Audience goal={g} home={home} hint />
+                    ) : (
+                      <Label kind="label" color={c.muted}>
+                        {groupOf(g, home)?.name ?? 'Shared with you'}
+                      </Label>
+                    )}
+                  </View>
+                </Who>
+                {isNew && (
+                  <View
+                    style={{
+                      backgroundColor: c.text,
+                      borderRadius: radius.pill,
+                      paddingHorizontal: s.md,
+                      paddingVertical: s.xs,
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Label kind="label" color={c.bg}>
+                      New
+                    </Label>
+                  </View>
+                )}
+              </View>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={'Open ' + g.title + (isNew ? ', new check-in' : '')}
                 onPress={() => open(g.id)}
                 style={{ gap: s.md }}
               >
-                <View style={ui.row}>
-                  <Initial name={g.mine ? username : g.owner} n={40} />
-                  <View style={ui.fill}>
-                    <Label>{g.mine ? 'You' : g.owner}</Label>
-                    <Audience goal={g} home={home} hint />
-                  </View>
-                  {isNew && (
-                    <View
-                      style={{
-                        backgroundColor: c.text,
-                        borderRadius: radius.pill,
-                        paddingHorizontal: s.md,
-                        paddingVertical: s.xs,
-                        flexShrink: 0,
-                      }}
-                    >
-                      <Label kind="label" color={c.bg}>
-                        New
-                      </Label>
-                    </View>
-                  )}
-                </View>
                 <View
                   style={[
                     ui.row,
@@ -202,6 +195,11 @@ export function GoalsTab({
                   </View>
                   <Icon name="right" color={c.muted} n={18} />
                 </View>
+                {latest?.photo?.uri && (
+                  <View style={ui.picture}>
+                    <Artwork picture={latest.photo} />
+                  </View>
+                )}
                 {latest && (
                   <View style={{ gap: s.xs }}>
                     <Label kind="label" color={latest.met ? c.success : c.muted}>
@@ -216,6 +214,7 @@ export function GoalsTab({
                   </Label>
                 )}
               </Pressable>
+              {latest && <Reactions home={home} goal={g} entry={latest} week={week} />}
               {g.mine && (
                 <Button
                   label={latest?.week === week ? 'Edit check-in' : 'Check in'}
@@ -242,7 +241,9 @@ export function MeTab({
   add,
   settings,
   network,
+  profile,
 }: Props & {
+  profile: () => void;
   list: boolean;
   change: () => void;
   check: (id: string) => void;
@@ -262,12 +263,13 @@ export function MeTab({
     edit: (g) => edit(g.id),
     audience: (g) => g.pals.join(', ') || 'Only you',
   };
-  const count = streak(home.weeks, week);
+  const me = home.people[home.id] ?? { name: username };
   return (
     <Tab
       title="Me"
       actions={
         <>
+          <Bell />
           <Button compact icon="settings" label="Settings" onPress={settings} />
           <Button compact primary icon="add" label="Add goal" onPress={add} />
         </>
@@ -280,41 +282,48 @@ export function MeTab({
         removeClippedSubviews={false}
         contentContainerStyle={{ paddingHorizontal: s.side, paddingBottom: s.wide, gap: s.lg }}
       >
-        <View style={[ui.row, { gap: s.md }]}>
-          <Initial name={username} n={76} />
-          <View style={ui.fill}>
-            <Label kind="title" lines={2}>
-              {username}
-            </Label>
-            <Pressable
-              accessibilityRole="button"
-              onPress={network}
-              style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}
-            >
-              <Label color={c.muted}>
-                {home.pals.length} {home.pals.length === 1 ? 'pal' : 'pals'}
-              </Label>
-            </Pressable>
+        <View style={ui.tight}>
+          <Identity
+            data={{ ...me, username, goals: cards, friends: home.pals }}
+            face={<Face person={me} n={76} />}
+            word="pal"
+            friends={network}
+          />
+          <View style={ui.row}>
+            <View style={ui.fill}>
+              <Button label="Edit profile" icon="edit" onPress={profile} />
+            </View>
+            {!!cards.length && (
+              <Button
+                compact
+                label={list ? 'Show stack' : 'Show list'}
+                icon={list ? 'stack' : 'list'}
+                onPress={change}
+              />
+            )}
           </View>
         </View>
-        <View style={ui.row}>
-          <Icon name="flame" n={30} color={c.personal} />
-          <View style={ui.fill}>
-            <Label kind="label" color={c.muted}>
-              Your streak
-            </Label>
-            <Label kind="heading">
-              {count} {count === 1 ? 'week' : 'weeks'}
-            </Label>
-          </View>
-          {!!cards.length && (
-            <Button
-              compact
-              label={list ? 'Show stack' : 'Show list'}
-              icon={list ? 'stack' : 'list'}
-              onPress={change}
-            />
-          )}
+        <View style={[ui.wrap, { paddingBottom: s.sm }]}>
+          {[false, true].map((personal) => {
+            const color = personal ? c.personal : c.shared;
+            const count = streak(personal ? home.streaks.private : home.streaks.shared, week);
+            return (
+              <View key={String(personal)} style={[ui.row, { flexGrow: 1 }]}>
+                <Icon name="flame" n={30} color={color} />
+                <View style={ui.tight}>
+                  <View style={ui.row}>
+                    {personal && <Icon name="lock" n={14} color={c.muted} />}
+                    <Label kind="label" color={c.muted}>
+                      {personal ? 'Private streak' : 'Public streak'}
+                    </Label>
+                  </View>
+                  <Label kind="heading">
+                    {count} {count === 1 ? 'week' : 'weeks'}
+                  </Label>
+                </View>
+              </View>
+            );
+          })}
         </View>
         {!cards.length && <NoGoals home={home} week={week} add={add} />}
         {cards.map((g, i) => (
@@ -333,17 +342,61 @@ export function NetworkTab({
   open,
   invite,
   settings,
-}: Omit<Props, 'username'> & { notice: ReactNode; busy: boolean; invite: () => void }) {
+  part,
+  setPart,
+  groups,
+  nudge,
+  answer,
+  choose,
+}: Omit<Props, 'username'> & {
+  notice: ReactNode;
+  busy: boolean;
+  invite: () => void;
+  part: string;
+  setPart: (part: string) => void;
+  groups: ReactNode;
+  nudge: (pal: string) => void;
+  answer: (person: string, yes: boolean) => void;
+  // Set when someone in your groups could become a pal.
+  choose?: () => void;
+}) {
   const c = usePalette();
   return (
     <Tab
       title="Network"
-      actions={<Button compact icon="settings" label="Settings" onPress={settings} />}
+      actions={
+        <>
+          <Bell />
+          <Button compact icon="settings" label="Settings" onPress={settings} />
+        </>
+      }
     >
-      <Animated.ScrollView contentContainerStyle={ui.content}>
+      <View style={{ paddingHorizontal: s.side, paddingBottom: s.sm }}>
+        <Switcher options={['Friends', 'Groups']} value={part} select={setPart} />
+      </View>
+      <Animated.ScrollView key={part} contentContainerStyle={ui.content}>
         {notice}
+        {part === 'Groups' ? (
+          groups
+        ) : (
+          <>
+        {home.requests.map(({ id, name }) => (
+          <View key={id} style={[ui.panel, { backgroundColor: c.surface }]}>
+            <Label kind="heading">{name} wants to be your pal</Label>
+            <Label color={c.muted}>Pals can nudge each other and share goals. You choose what to share.</Label>
+            <View style={ui.wrap}>
+              <Button primary label={'Accept ' + name} disabled={busy} onPress={() => answer(id, true)} />
+              <Button label="No thanks" disabled={busy} onPress={() => answer(id, false)} />
+            </View>
+          </View>
+        ))}
         <View style={ui.block}>
-          <Label kind="title">Pals · {home.pals.length}</Label>
+          <View style={ui.row}>
+            <View style={ui.fill}>
+              <Label kind="title">Pals · {home.pals.length}</Label>
+            </View>
+            {choose && <Button label="Choose a pal" onPress={choose} />}
+          </View>
           {!home.pals.length && (
             <Label color={c.muted}>
               Send your invite link to a friend or a group chat. Everyone who joins will appear here.
@@ -355,8 +408,7 @@ export function NetworkTab({
             const together = streak(home.weeks.filter((w) => active.has(w)), week);
             return (
               <View key={pal.id} style={[ui.panel, { backgroundColor: c.surface }]}>
-                <View style={ui.row}>
-                  <Initial name={pal.name} n={52} />
+                <Who home={home} id={pal.id} n={52} fill={false}>
                   <View style={[ui.fill, { gap: s.xs }]}>
                     <Label>{pal.name}</Label>
                     <View style={ui.row}>
@@ -366,7 +418,7 @@ export function NetworkTab({
                       </Label>
                     </View>
                   </View>
-                </View>
+                </Who>
                 {theirs.map((g) => (
                   <Pressable
                     key={g.id}
@@ -389,12 +441,70 @@ export function NetworkTab({
                     Hasn’t shared a goal with you yet.
                   </Label>
                 )}
+                <View style={ui.wrap}>
+                  <Button label={'Nudge ' + pal.name} onPress={() => nudge(pal.id)} />
+                </View>
               </View>
             );
           })}
         </View>
         <Button primary label="Invite friends" disabled={busy} onPress={invite} />
+          </>
+        )}
       </Animated.ScrollView>
     </Tab>
   );
+}
+
+export function FriendList({ home }: { home: Home }) {
+  const c = usePalette();
+  return (
+    <View style={ui.block}>
+      {home.pals.map(({ id, name }) => (
+        <Who key={id} home={home} id={id} fill={false}>
+          <View style={ui.fill}>
+            <Label>{name}</Label>
+          </View>
+          <Icon name="right" color={c.muted} n={16} />
+        </Who>
+      ))}
+      {!home.pals.length && <Label color={c.muted}>Friends who join with your link will appear here.</Label>}
+    </View>
+  );
+}
+
+// What someone's profile shows: each goal you can see, with its latest check-in.
+export function TheirGoals({ home, id, week, open }: { home: Home; id: string; week: string; open: (goal: string) => void }) {
+  const c = usePalette();
+  const goals = home.goals.filter((g) => g.ownerId === id);
+  if (!goals.length) return <Label color={c.muted}>No goals shared with you yet.</Label>;
+  return goals.map((g) => {
+    const latest = g.checkIns[0];
+    return (
+      <View key={g.id} style={[ui.panel, { backgroundColor: c.surface }]}>
+        <Label kind="label" color={c.muted}>
+          {groupOf(g, home)?.name ?? 'Shared with you'}
+          {latest ? ' · ' + weekLabel(latest.week, week) : ''}
+        </Label>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={'Open ' + g.title}
+          onPress={() => open(g.id)}
+          style={[ui.row, { minHeight: 44, borderLeftWidth: 4, borderColor: colors[colorOf(g)], paddingLeft: s.md }]}
+        >
+          <View style={ui.fill}>
+            <Label kind="heading">{g.title}</Label>
+          </View>
+          <Icon name="right" color={c.muted} n={18} />
+        </Pressable>
+        {latest?.photo?.uri && (
+          <View style={ui.picture}>
+            <Artwork picture={latest.photo} />
+          </View>
+        )}
+        {latest && <Label>{latest.text}</Label>}
+        {latest && <Reactions home={home} goal={g} entry={latest} week={week} />}
+      </View>
+    );
+  });
 }

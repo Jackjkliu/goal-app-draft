@@ -1,5 +1,5 @@
 import { Pressable } from './ui';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ScrollView, View, useWindowDimensions } from 'react-native';
 import Animated, {
   FadeIn,
@@ -11,13 +11,13 @@ import Animated, {
   withDelay,
   ReduceMotion,
 } from 'react-native-reanimated';
-import type { Draft } from './data';
 import { usePalette, size, space as s, radius } from './theme';
 import { useType } from './fonts';
-import { Avatar } from './NetworkUI';
 import { Button, Label, Page } from './ui';
 
-function Portrait({ data, name, active }: { data: Draft; name: string; active: boolean }) {
+type Choice = { id: string; name: string };
+
+function Portrait({ active, children }: { active: boolean; children: ReactNode }) {
   const alpha = useSharedValue(active ? 1 : 0);
   useEffect(() => {
     // The outgoing portrait stays underneath until the next one is opaque.
@@ -28,7 +28,7 @@ function Portrait({ data, name, active }: { data: Draft; name: string; active: b
   const style = useAnimatedStyle(() => ({ opacity: alpha.value }));
   return (
     <Animated.View style={[{ position: 'absolute', zIndex: active ? 1 : 0 }, style]}>
-      <Avatar data={data} name={name} n={136} />
+      {children}
     </Animated.View>
   );
 }
@@ -59,19 +59,24 @@ function RollingName({ name }: { name: string }) {
 }
 
 export function PalPicker({
-  data,
-  pals,
+  choices,
+  face,
   add,
   back,
+  hint = 'Pick a friend, then choose which goals to share with them in Goals. Your streak grows when you both check in.',
+  done = 'Pal added',
+  notice,
 }: {
-  data: Draft;
-  pals: string[];
-  add: (name: string) => void;
+  choices: Choice[];
+  face: (choice: Choice, n: number) => ReactNode;
+  add: (id: string) => void;
   back: () => void;
+  hint?: string;
+  done?: string;
+  notice?: ReactNode;
 }) {
-  const choices = data.friends.filter((name) => !pals.includes(name));
   const [index, setIndex] = useState(0);
-  const name = choices[index];
+  const { id, name } = choices[index];
   const wheel = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const row = Math.ceil(Math.max(56, 46 * useWindowDimensions().fontScale));
   const scrollProgress = useSharedValue(0);
@@ -109,7 +114,9 @@ export function PalPicker({
         <View style={{ alignItems: 'center', gap: s.lg }}>
           <View style={{ width: 136, height: 136 }}>
             {choices.map((friend) => (
-              <Portrait key={friend} name={friend} active={name === friend} data={data} />
+              <Portrait key={friend.id} active={id === friend.id}>
+                {face(friend, 136)}
+              </Portrait>
             ))}
           </View>
           <View style={{ height: row * 3, width: '100%' }}>
@@ -148,18 +155,18 @@ export function PalPicker({
             >
               {choices.map((friend, i) => (
                 <Pressable
-                  key={friend}
+                  key={friend.id}
                   accessibilityRole="button"
-                  accessibilityLabel={friend}
+                  accessibilityLabel={friend.name}
                   accessibilityState={{ selected: i === index }}
                   onPress={() => jump(i)}
                   style={{ height: row, alignItems: 'center', justifyContent: 'center' }}
                 >
                   {i === index ? (
-                    <RollingName name={friend} />
+                    <RollingName name={friend.name} />
                   ) : (
                     <Label color={c.muted} kind="heading">
-                      {friend}
+                      {friend.name}
                     </Label>
                   )}
                 </Pressable>
@@ -189,14 +196,14 @@ export function PalPicker({
           </View>
         </View>
         <Label color={c.muted}>
-          Pick a friend, then choose which goals to share with them in Goals. Your streak grows when you
-          both check in.
+          {hint}
         </Label>
+        {notice}
         <Button
           primary
           icon={confirmed ? 'check' : undefined}
-          label={confirmed ? 'Pal added' : 'Add ' + name.split(' ')[0] + ' as a pal'}
-          onPress={() => confirm(name)}
+          label={confirmed ? done : 'Add ' + name.split(' ')[0] + ' as a pal'}
+          onPress={() => confirm(id)}
         />
       </Page>
     </Animated.View>

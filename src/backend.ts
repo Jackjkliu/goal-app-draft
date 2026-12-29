@@ -1,14 +1,42 @@
+import type { Group, GroupInvite } from './groupRules.ts';
+import type { Crop } from './crop.ts';
+import type { Reaction } from './rules.ts';
 import { mondayOf } from './weeks.ts';
 
 export type Me = { username: string };
 // A week is the Monday it starts on, as YYYY-MM-DD.
-export type CheckIn = { week: string; text: string; met: boolean; next: string };
+export type CheckIn = { week: string; text: string; met: boolean; next: string; photo?: Photo; reactions?: Record<string, Reaction> };
+// Saved check-ins point at their photo by path. The uri is a link that expires.
+export type CheckInFields = Omit<CheckIn, 'photo' | 'reactions'> & { photo?: string | null };
+export type Photo = { path: string; uri: string };
+// The full photo behind a cropped one, so it can be adjusted again. Only its owner has this.
+export type PhotoEdit = { path: string; crop: Crop };
+export type PhotoEdits = { avatar?: PhotoEdit; cover?: PhotoEdit };
+export type Person = { name: string; avatar?: { uri: string }; cover?: { uri: string } };
+export type Notice = {
+  id: number;
+  kind: 'nudge' | 'pal' | 'pal_request' | 'shared' | 'check_in' | 'group_invite' | 'group_join';
+  actor: string;
+  name: string;
+  at: string;
+  read: boolean;
+  goal: string | null;
+  title: string | null;
+  group: string | null;
+  groupName: string | null;
+  message: string | null;
+  quote: string | null;
+  photo?: Photo;
+};
 export type SharedGoal = {
   id: string;
   title: string;
   target: string;
   color: string;
+  photo?: Photo;
   mine: boolean;
+  // Someone else's goal, shared with you and not only seen through a group.
+  direct?: boolean;
   owner: string;
   ownerId: string;
   // Newest first, and only the ones this person may see.
@@ -16,12 +44,27 @@ export type SharedGoal = {
   // Pal ids. Only filled in for your own goals.
   sharedWith: string[];
 };
-export type GoalFields = { title: string; target: string; color: string };
+export type GoalFields = { title: string; target: string; color: string; photo?: string | null };
 export type Home = {
   goals: SharedGoal[];
   pals: { id: string; name: string }[];
   // The weeks you checked in, including on goals you've since deleted.
   weeks: string[];
+  // The same weeks, split by whether anyone else can see the goal.
+  streaks: { shared: string[]; private: string[] };
+  id: string;
+  // People asking to be your pal, people you've asked, and people you've blocked.
+  requests: { id: string; name: string }[];
+  asked: string[];
+  blocked: { id: string; name: string }[];
+  // Everyone you may see, by id: you, your pals and people in your groups.
+  people: Record<string, Person>;
+  // Your own full photos.
+  edits: { avatar?: PhotoEdit & Photo; cover?: PhotoEdit & Photo };
+  groups: Group[];
+  groupInvites: GroupInvite[];
+  // Newest first.
+  notices: Notice[];
 };
 
 // Everything the signed-in screens need from a server.
@@ -39,15 +82,46 @@ export type Backend = {
   // Turns off every link you've sent. Pals who already joined stay.
   endInvites(): Promise<void>;
   home(): Promise<Home>;
-  addGoal(fields: GoalFields): Promise<void>;
+  // Resolves to the new goal's id.
+  addGoal(fields: GoalFields): Promise<string>;
   editGoal(goal: string, fields: GoalFields): Promise<void>;
   // Replaces an earlier check-in for the same week.
-  checkIn(goal: string, entry: CheckIn): Promise<void>;
+  checkIn(goal: string, entry: CheckInFields): Promise<void>;
   share(goal: string, pal: string, fromWeek: string): Promise<void>;
   unshare(goal: string, pal: string): Promise<void>;
   // Both are permanent. Deleting something already gone counts as done.
   deleteGoal(goal: string): Promise<void>;
   deleteAccount(): Promise<void>;
+  removePal(pal: string): Promise<void>;
+  // For someone you share a group with. Asking back makes you pals.
+  askPal(person: string): Promise<void>;
+  answerPal(person: string, yes: boolean): Promise<void>;
+  block(person: string): Promise<void>;
+  unblock(person: string): Promise<void>;
+  report(person: string, reason: string): Promise<void>;
+  // For a goal shared straight with you. Groups use react below.
+  reactToPal(goal: string, week: string, kind: Reaction | null): Promise<void>;
+  // Resolves to the photo's path.
+  addPhoto(photo: Blob): Promise<string>;
+  // Clears files nothing points at anymore.
+  dropPhotos(paths: string[]): Promise<void>;
+  editProfile(fields: {
+    username: string;
+    avatar: string | null;
+    cover: string | null;
+    edits: PhotoEdits;
+  }): Promise<void>;
+  // False once this pal has had five from you in a day.
+  nudge(pal: string, note: { message: string; quote: string; photo: string | null }): Promise<boolean>;
+  readNotices(): Promise<void>;
+  createGroup(name: string, prize: string, week: string): Promise<string>;
+  editGroup(group: string, name: string, prize: string): Promise<void>;
+  inviteToGroup(group: string, pal: string): Promise<void>;
+  answerGroup(group: string, yes: boolean, week: string): Promise<void>;
+  leaveGroup(group: string): Promise<void>;
+  setGroupGoal(group: string, goal: string | null, week: string): Promise<void>;
+  react(group: string, owner: string, week: string, kind: Reaction | null): Promise<void>;
+  vote(group: string, person: string, week: string): Promise<void>;
 };
 
 export type Box = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -65,7 +139,31 @@ export function practiceBackend(box: Box): Backend {
     const { goals = [] } = read();
     write({ goals: goals.map((g) => (g.id === id ? { ...g, ...update(g) } : g)) });
   }
+  // Groups, nudges and photos need other people, so practice mode leaves them out.
+  const needsServer = async (): Promise<never> => {
+    throw new Error('Not in practice mode');
+  };
   return {
+    removePal: needsServer,
+    askPal: needsServer,
+    answerPal: needsServer,
+    block: needsServer,
+    unblock: needsServer,
+    report: needsServer,
+    reactToPal: needsServer,
+    addPhoto: needsServer,
+    dropPhotos: async () => {},
+    editProfile: async ({ username }) => write({ me: { username } }),
+    nudge: needsServer,
+    readNotices: async () => {},
+    createGroup: needsServer,
+    editGroup: needsServer,
+    inviteToGroup: needsServer,
+    answerGroup: needsServer,
+    leaveGroup: needsServer,
+    setGroupGoal: needsServer,
+    react: needsServer,
+    vote: needsServer,
     inviter,
     me: async () => read().me ?? null,
     async join(token, username) {
@@ -81,8 +179,15 @@ export function practiceBackend(box: Box): Backend {
     endInvites: async () => {},
     createInvite: async () => 'sample-' + Math.random().toString(36).slice(2, 12),
     async home() {
-      const { goals = [], used, weeks = [] } = read();
-      if (!used) return { goals, pals: [], weeks };
+      const { goals = [], used, weeks = [], me } = read();
+      const shared = goals.filter((g) => g.sharedWith.length).flatMap((g) => g.checkIns.map((e) => e.week));
+      const alone = goals.filter((g) => !g.sharedWith.length).flatMap((g) => g.checkIns.map((e) => e.week));
+      const gone = weeks.filter((w) => !shared.includes(w) && !alone.includes(w));
+      const streaks = { shared, private: [...alone, ...gone] };
+      const rest = { requests: [], asked: [], blocked: [], streaks, edits: {}, weeks, id: 'me', groups: [], groupInvites: [], notices: [] };
+      const people: Home['people'] = { me: { name: me?.username ?? '' } };
+      if (!used) return { ...rest, goals, pals: [], people };
+      people.mira = { name: practice.inviter };
       const theirs: SharedGoal = {
         id: 'mira',
         title: 'Grow a balcony garden',
@@ -101,16 +206,17 @@ export function practiceBackend(box: Box): Backend {
         ],
         sharedWith: [],
       };
-      return { goals: [...goals, theirs], pals: [{ id: 'mira', name: practice.inviter }], weeks };
+      return { ...rest, people, goals: [...goals, theirs], pals: [{ id: 'mira', name: practice.inviter }] };
     },
-    async addGoal(fields) {
+    async addGoal({ title, target, color }) {
       const { goals = [] } = read();
       const id = 'goal-' + Math.random().toString(36).slice(2, 10);
-      const goal = { id, ...fields, mine: true, owner: '', ownerId: 'me', checkIns: [], sharedWith: [] };
+      const goal = { id, title, target, color, mine: true, owner: '', ownerId: 'me', checkIns: [], sharedWith: [] };
       write({ goals: [...goals, goal] });
+      return id;
     },
-    editGoal: async (id, fields) => change(id, () => fields),
-    async checkIn(id, entry) {
+    editGoal: async (id, { title, target, color }) => change(id, () => ({ title, target, color })),
+    async checkIn(id, { photo: _, ...entry }) {
       change(id, (g) => ({ checkIns: [entry, ...g.checkIns.filter((c) => c.week !== entry.week)] }));
       write({ weeks: [...new Set([entry.week, ...(read().weeks ?? [])])] });
     },

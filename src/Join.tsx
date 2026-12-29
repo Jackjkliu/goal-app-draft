@@ -189,6 +189,7 @@ function Flow() {
       username={me!.username!}
       joined={joined}
       note={message}
+      renamed={(username) => setMe({ username })}
       deleted={() => {
         setJoined(undefined);
         setMessage('Your account and everything in it were deleted.');

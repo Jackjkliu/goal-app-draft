@@ -112,10 +112,18 @@ test('turning off links sends a filtered delete', async () => {
 test('home separates your goals from the ones pals share', async () => {
   const mira = '00000000-0000-4000-8000-000000000002';
   const row = { target: 'First step', entries: [], goal_shares: [{ pal: mira }] };
-  const { backend } = setup({
+  const { backend, sent } = setup({
     [signup]: { body: session },
     [joining]: { status: 204 },
-    'GET /rest/v1/profiles': { body: [{ id, username: 'June' }, { id: mira, username: 'Mira' }] },
+    'GET /rest/v1/profiles': { body: [{ id, username: 'June' }, { id: mira, username: 'Mira' }, { id: 'c', username: 'Group only' }] },
+    'GET /rest/v1/pals': { body: [{ a: id, b: mira }] },
+    '/rest/v1/rpc/my_groups': { body: { groups: [], invites: [] } },
+    '/rest/v1/rpc/my_notices': { body: [] },
+    'GET /rest/v1/photo_edits': { body: [] },
+    '/rest/v1/rpc/my_people': { body: { requests: [], asked: [], blocked: [] } },
+    'POST /storage/v1/object/sign/photos': {
+      body: [{ path: id + '/a.jpg', signedURL: '/object/sign/photos/a?token=t', error: null }],
+    },
     'GET /rest/v1/active_weeks': { body: [{ week_start: '2026-12-28' }] },
     'GET /rest/v1/goals': {
       body: [
@@ -125,8 +133,8 @@ test('home separates your goals from the ones pals share', async () => {
           title: 'Kayak',
           owner: id,
           entries: [
-            { week_start: '2026-12-21', text: 'one', met: true, next: 'x' },
-            { week_start: '2026-12-28', text: 'two', met: false, next: 'y' },
+            { week_start: '2026-12-21', text: 'one', met: true, next: 'x', entry_reactions: [], photo: id + '/a.jpg' },
+            { week_start: '2026-12-28', text: 'two', met: false, next: 'y', entry_reactions: [] },
           ],
         },
         { ...row, id: 'b', title: 'Garden', owner: mira, goal_shares: [{ pal: id }] },
@@ -135,7 +143,13 @@ test('home separates your goals from the ones pals share', async () => {
   });
   await assert.rejects(backend.home());
   await backend.join('x', 'June');
-  const { goals, pals } = await backend.home();
+  const { goals, pals, people } = await backend.home();
+  // Someone from a group isn't a pal.
+  assert.deepEqual(Object.values(people).map((p) => p.name), ['June', 'Mira', 'Group only']);
+  assert.match(goals[0].checkIns[1].photo!.uri, /^https:.*token=t$/);
+  // The same link is reused, so pictures don't reload on every refresh.
+  await backend.home();
+  assert.equal(sent.filter((r) => r.path.includes('/sign/')).length, 1);
   assert.deepEqual(pals, [{ id: mira, name: 'Mira' }]);
   assert.deepEqual(goals.map((g) => [g.title, g.mine, g.owner, g.sharedWith]), [
     ['Kayak', true, 'June', [mira]],
@@ -174,6 +188,7 @@ test('deleting an account also forgets it in this browser', async () => {
   const { backend } = setup({
     [signup]: { body: session },
     [joining]: { status: 204 },
+    '/storage/v1/object/list/photos': { body: [] },
     '/rest/v1/rpc/delete_account': { status: 204 },
     '/auth/v1/logout': { status: 403, body: { code: 'user_not_found', message: 'gone' } },
   });
@@ -192,4 +207,12 @@ test('a failed deletion is reported and changes nothing here', async () => {
   await assert.rejects(backend.deleteAccount());
   await assert.rejects(backend.deleteGoal('a'));
   assert.deepEqual(await backend.me(), { username: 'June' });
+});
+
+test('the daily nudge limit is an answer, not an error', async () => {
+  const note = { message: 'Go!', quote: '', photo: null };
+  const full = setup({ '/rest/v1/rpc/send_nudge': { status: 400, body: { code: 'P0002', message: 'limit' } } });
+  assert.equal(await full.backend.nudge('a', note), false);
+  assert.equal(await setup({ '/rest/v1/rpc/send_nudge': { body: 'x' } }).backend.nudge('a', note), true);
+  await assert.rejects(setup({}).backend.nudge('a', note));
 });

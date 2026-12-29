@@ -152,7 +152,7 @@ function FlameGrid({ labels }: { labels: typeof previewLabels }) {
   );
 }
 
-function Toggle({ title, checked, toggle }: { title: string; checked: boolean; toggle: () => void }) {
+export function Toggle({ title, checked, toggle }: { title: string; checked: boolean; toggle: () => void }) {
   const c = usePalette();
   const progress = useSharedValue(checked ? 1 : 0);
   const reduced = useReducedMotion();
@@ -223,6 +223,28 @@ export function Look({ labels = previewLabels }: { labels?: typeof previewLabels
   );
 }
 
+export function NoticeToggles() {
+  const { settings, update } = usePreferences();
+  return (
+    <>
+      {(
+        [
+          ['reminders', 'Weekly check-in'],
+          ['nudges', 'Pal nudges'],
+          ['votes', 'Group votes'],
+        ] as const
+      ).map(([key, title]) => (
+        <Toggle
+          key={key}
+          title={title}
+          checked={settings[key]}
+          toggle={() => update({ [key]: !settings[key] })}
+        />
+      ))}
+    </>
+  );
+}
+
 export function Settings({
   data,
   cards,
@@ -237,7 +259,7 @@ export function Settings({
   audience: (g: Goal) => string;
 }) {
   const c = usePalette(),
-    { settings, update, reset } = usePreferences();
+    { reset } = usePreferences();
   const [screen, setScreen] = useState<'main' | 'privacy' | 'delete'>('main');
   const { commit } = useLocalProfile();
   const [draft, edit] = useState<Goal>();
@@ -328,20 +350,7 @@ export function Settings({
         <Label kind="label" color={c.muted}>
           Preview only. No alerts will be sent.
         </Label>
-        {(
-          [
-            ['reminders', 'Weekly check-in'],
-            ['nudges', 'Pal nudges'],
-            ['votes', 'Group votes'],
-          ] as const
-        ).map(([key, title]) => (
-          <Toggle
-            key={key}
-            title={title}
-            checked={settings[key]}
-            toggle={() => update({ [key]: !settings[key] })}
-          />
-        ))}
+        <NoticeToggles />
       </View>
       <Button label="Privacy" icon="lock" onPress={() => setScreen('privacy')} />
       <Button label="Reset preview" onPress={() => setScreen('delete')} />

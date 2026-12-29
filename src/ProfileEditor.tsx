@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { type Draft, type ProfileDetails } from './data';
 import { choosePhoto } from './Forms';
@@ -11,15 +11,19 @@ import { usePalette, radius, space as s } from './theme';
 
 export function Identity({
   data,
+  face,
+  word = 'friend',
   edit,
   friends,
 }: {
-  data: Draft;
+  data: Pick<Draft, 'username' | 'avatar' | 'cover'> & { goals: unknown[]; friends: unknown[] };
+  face: ReactNode;
+  word?: string;
   edit?: () => void;
   friends?: () => void;
 }) {
   const c = usePalette();
-  const count = data.friends.length + ' ' + (data.friends.length === 1 ? 'friend' : 'friends');
+  const count = data.friends.length + ' ' + (data.friends.length === 1 ? word : word + 's');
   return (
     <View>
       {data.cover && (
@@ -44,7 +48,7 @@ export function Identity({
             marginTop: data.cover ? -s.xxl : 0,
           }}
         >
-          <Avatar data={data} name="me" n={76} />
+          {face}
           {edit && (
             <Pressable
               accessibilityRole="button"
@@ -138,6 +142,7 @@ export function ProfileEditor({
     <Page title="Edit profile" back={back}>
       <Identity
         edit={() => adjust(false)}
+        face={<Avatar data={{ ...data, avatar }} name="me" n={76} />}
         data={{ ...data, avatar, cover, username: username.trim() || data.username }}
       />
       <Field

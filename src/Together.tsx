@@ -1,25 +1,62 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
-import type { Backend, CheckIn, GoalFields, Home, SharedGoal } from './backend';
+import type { Backend, CheckInFields, GoalFields, Home, SharedGoal } from './backend';
+import { Artwork, Icon } from './Artwork';
+import { active, candidates } from './groupRules';
+import { PalPicker } from './PalPicker';
+import { Entries, Sharing, groupOf, type Audience as Watchers } from './SharedGoal';
+import type { Picture } from './data';
 import { practicing } from './connect';
 import { FirstGoal } from './FirstGoal';
-import { ColorPicker } from './Forms';
+import { ColorPicker, Photo } from './Forms';
 import { InviteLink } from './InviteLink';
 import { inviteLink, inviteMessage } from './joinRules';
 import { Tabs, type Tab } from './Network';
 import { updateSeen, type Seen } from './news';
-import { Look } from './Settings';
-import { Audience, GoalsTab, MeTab, NetworkTab, StreakRisk, colorOf, palNames } from './SharedTabs';
-import { goals as colors, space as s, usePalette } from './theme';
+import { Social } from './NetworkUI';
+import { Nudge } from './Nudge';
+import { toJpeg } from './photos';
+import { Look, NoticeToggles } from './Settings';
+import { GroupForm, GroupGoal, GroupList, GroupPage, GroupSettings } from './SharedGroups';
+import {
+  Face,
+  Notices,
+  People,
+  Profile,
+  ProfileForm,
+  ReportForm,
+  type Prompt,
+  type Shot as ProfileShot,
+} from './SharedPeople';
+import {
+  Audience,
+  FriendList,
+  GoalsTab,
+  MeTab,
+  NetworkTab,
+  StreakRisk,
+  TheirGoals,
+  audience,
+  colorOf,
+} from './SharedTabs';
+import { goals as colors, space as s, usePalette, usePreferences } from './theme';
 import { useAction } from './useAction';
-import { Button, Field, Label, Page, ui } from './ui';
-import { mondayOf, streakRisk, targetFor, weekLabel } from './weeks';
+import { Button, Field, Label, Page, Pressable, ui } from './ui';
+import { mondayOf, streakRisk, targetFor } from './weeks';
 
 const seenKey = 'goal-app.seen.v1';
 const introKey = 'goal-app.intro.v1';
+const promptKey = 'goal-app.prompts.v1';
 const box = () => (practicing ? sessionStorage : localStorage);
 
-type Screen = 'list' | 'new' | 'edit' | 'settings' | 'detail' | 'check' | 'invite' | 'deleteGoal' | 'deleteAccount';
+type Screen =
+  | 'list' | 'new' | 'edit' | 'detail' | 'check' | 'deleteGoal'
+  | 'invite' | 'settings' | 'deleteAccount' | 'profile' | 'notices'
+  | 'nudge' | 'removePal' | 'group' | 'groupForm' | 'groupGoal' | 'groupSettings'
+  | 'person' | 'friends' | 'picker' | 'block' | 'report' | 'privacy';
+
+// Screens with unsaved words in them don't refresh underneath the person typing.
+const forms: Screen[] = ['new', 'edit', 'check', 'profile', 'nudge', 'groupForm', 'picker', 'report'];
 
 // Goals stored on the server, for people who have signed in.
 export function Together({
@@ -28,6 +65,7 @@ export function Together({
   joined,
   note,
   deleted,
+  renamed,
 }: {
   backend: Backend;
   username: string;
@@ -35,6 +73,7 @@ export function Together({
   // Something the joining screens still need to say.
   note?: string;
   deleted: () => void;
+  renamed: (name: string) => void;
 }) {
   const c = usePalette();
   const { run, busy, message, setMessage } = useAction();
@@ -51,6 +90,18 @@ export function Together({
   const [link, setLink] = useState<string>();
   const week = mondayOf(new Date());
   const goal = home?.goals.find((g) => g.id === selected);
+  const [part, setPart] = useState('Friends');
+  const [groupId, setGroupId] = useState<string>();
+  const group = home?.groups.find((g) => g.id === groupId);
+  const [palId, setPalId] = useState<string>();
+  const pal = home?.pals.find((p) => p.id === palId);
+  const [sent, setSent] = useState<string>();
+  const [personId, setPersonId] = useState<string>();
+  const person = home?.people[personId ?? ''];
+  const [groupTab, setGroupTab] = useState('Feed');
+  const { settings } = usePreferences();
+  // Where Back goes from pages that open from several places.
+  const [origins, setOrigins] = useState<Partial<Record<Screen, Screen>>>({});
 
   const asked = useRef(0);
   const shown = useRef(0);
@@ -68,7 +119,7 @@ export function Together({
   // Pals change things from their own phones, so keep checking while this is open.
   // Quiet on failure: what's on screen is still useful, and the next check may work.
   useEffect(() => {
-    if (screen === 'new' || screen === 'edit' || screen === 'check') return;
+    if (forms.includes(screen)) return;
     const check = () => {
       if (shown.current && !document.hidden) refresh().catch(() => {});
     };
@@ -111,6 +162,80 @@ export function Together({
     });
   }
 
+  function visit(next: Screen) {
+    if (screen !== next) setOrigins({ ...origins, [next]: screen });
+    go(next);
+  }
+  const leave = () => go(origins[screen] ?? 'list');
+  function view(id: string) {
+    if (id === home!.id) {
+      setTab('Me');
+      return go('list');
+    }
+    setPersonId(id);
+    visit('person');
+  }
+  function openGoal(id: string) {
+    select(id);
+    visit('detail');
+  }
+  function openGroup(id: string, part = 'Feed') {
+    setGroupId(id);
+    setGroupTab(part);
+    visit('group');
+  }
+
+  const [opened, setOpened] = useState<string[]>(() => JSON.parse(box().getItem(promptKey) ?? '[]'));
+  function prompts(): Prompt[] {
+    if (!home) return [];
+    const mine = home.goals.filter((g) => g.mine);
+    const list: Omit<Prompt, 'read'>[] = [];
+    // From Friday, while there's still time to do something about it.
+    const late = (new Date().getDay() + 6) % 7 > 3;
+    if (settings.reminders && late && mine.length && !mine.some((g) => g.checkIns.some((e) => e.week === week)))
+      list.push({
+        id: 'check/' + week,
+        text: 'Time for this week’s check-in',
+        detail: 'The week ends on Sunday',
+        open: () => openGoal(mine[0].id),
+      });
+    if (settings.votes)
+      for (const g of home.groups)
+        if (
+          active(g).length > 2 &&
+          candidates(g, home.id, week).length &&
+          !g.myVotes.some((v) => v.week === week)
+        )
+          list.push({
+            id: 'vote/' + g.id + '/' + week,
+            text: 'Voting is open in ' + g.name,
+            detail: 'Pick the check-in that stood out',
+            open: () => openGroup(g.id, 'Vote'),
+          });
+    return list.map((p) => ({ ...p, read: opened.includes(p.id) }));
+  }
+  const reminders = prompts();
+  const notices = (home?.notices ?? []).filter((n) => settings.nudges || n.kind !== 'nudge');
+  // People in your groups who could become pals.
+  const strangers = home
+    ? [...new Set(home.groups.flatMap((g) => active(g).map((m) => m.id)))]
+        .filter(
+          (id) =>
+            id !== home.id &&
+            home.people[id] &&
+            !home.asked.includes(id) &&
+            ![...home.pals, ...home.requests, ...home.blocked].some((p) => p.id === id),
+        )
+        .map((id) => ({ id, name: home.people[id].name }))
+    : [];
+
+  // Quiet: if this fails, they simply stay marked as new.
+  function readAll() {
+    const ids = reminders.map((p) => p.id);
+    box().setItem(promptKey, JSON.stringify(ids));
+    setOpened(ids);
+    if (home?.notices.some((n) => !n.read)) void backend.readNotices().then(refresh).catch(() => {});
+  }
   function go(next: Screen) {
     setMessage(undefined);
     show(next);
@@ -122,6 +247,36 @@ export function Together({
       await refresh();
       show(next);
     });
+  const act = (action: () => Promise<void>) =>
+    run(async () => {
+      await action();
+      await refresh();
+    });
+  // Uploads newly picked photos, saves, then clears the files that were replaced.
+  // If saving fails, the new files are cleared instead.
+  async function withPhotos(
+    shots: (Shot | undefined)[],
+    before: (string | undefined)[],
+    action: (paths: (string | null)[]) => Promise<void>,
+  ) {
+    const added: string[] = [];
+    const paths: (string | null)[] = [];
+    try {
+      for (const shot of shots) {
+        if (shot && !shot.path) {
+          shot.path = await backend.addPhoto(await toJpeg(shot.uri, shot.crop, shot.banner));
+          added.push(shot.path);
+        }
+        paths.push(shot?.path ?? null);
+      }
+      await action(paths);
+    } catch (error) {
+      for (const shot of shots) if (shot?.path && added.includes(shot.path)) delete shot.path;
+      void backend.dropPhotos(added);
+      throw error;
+    }
+    void backend.dropPhotos(before.filter((p): p is string => !!p && !paths.includes(p)));
+  }
   const notice = message && (
     <View accessibilityRole="alert">
       <Label>{message}</Label>
@@ -132,6 +287,7 @@ export function Together({
     if (screen === 'new')
       return (
         <GoalForm
+          home={home!}
           title={firstTitle}
           color={palette[home!.goals.filter((g) => g.mine).length % palette.length]}
           busy={busy}
@@ -141,10 +297,23 @@ export function Together({
             go('list');
           }}
           save={(fields) =>
-            save(async () => {
-              await backend.addGoal(fields);
+            run(async () => {
+              let id = '';
+              await withPhotos([fields.shot], [], async ([photo]) => {
+                id = await backend.addGoal({ title: fields.title, target: fields.target, color: fields.color, photo });
+              });
               setFirstTitle('');
-            }, 'list')
+              // The goal exists from here on, so a failure mustn't lead to making it twice.
+              const { pals, groups } = fields.watchers;
+              const results = await Promise.allSettled([
+                ...pals.map((p) => backend.share(id, p, week)),
+                ...groups.map((g) => backend.setGroupGoal(g, id, week)),
+              ]);
+              show('list');
+              await refresh();
+              if (results.some((result) => result.status === 'rejected'))
+                setMessage('Your goal is saved, but sharing it didn’t work. Open it to try again.');
+            })
           }
         />
       );
@@ -160,13 +329,32 @@ export function Together({
           busy={busy}
           notice={notice}
           back={() => go('detail')}
-          save={(fields) => save(() => backend.editGoal(goal.id, fields), 'detail')}
+          photo={goal.photo}
+          save={({ shot, watchers: _, ...fields }) =>
+            save(
+              () =>
+                withPhotos([shot], [goal.photo?.path], ([photo]) =>
+                  backend.editGoal(goal.id, { ...fields, photo }),
+                ),
+              'detail',
+            )
+          }
         />
       );
     if (screen === 'settings')
       return (
         <Page title="Settings" back={() => go('list')}>
-          <Look labels={{ shared: 'With pals', personal: 'Yours' }} />
+          <Look />
+          {!practicing && (
+            <View style={[ui.panel, { backgroundColor: c.surface }]}>
+              <Label kind="heading">Notifications</Label>
+              <Label kind="label" color={c.muted}>
+                Choose what appears behind the bell on this device. Your phone won’t get alerts yet.
+              </Label>
+              <NoticeToggles />
+            </View>
+          )}
+          <Button label="Privacy" icon="lock" onPress={() => go('privacy')} />
           <View style={[ui.panel, { backgroundColor: c.surface }]}>
             <Label kind="heading">Account</Label>
             <Label>You’re {username}</Label>
@@ -178,6 +366,152 @@ export function Together({
             <Button label="Delete account" onPress={() => go('deleteAccount')} />
           </View>
         </Page>
+      );
+    if (screen === 'privacy')
+      return (
+        <Page title="Privacy" back={() => go('settings')}>
+          <View style={[ui.panel, { backgroundColor: c.surface }]}>
+            <Label kind="heading">Who sees what</Label>
+            <Label color={c.muted}>
+              Pals and people in your groups see your name, picture and background. They see a goal only if you
+              share it, from that week on.
+            </Label>
+            <Label color={c.muted}>
+              Everything is stored online so it can reach your friends. The person who runs this app can access
+              it. Location details are removed from photos before they’re sent.
+            </Label>
+          </View>
+          <Label kind="heading">Goal visibility</Label>
+          <Label color={c.muted}>
+            New goals start private. Open one to change who can see it. Taking it out of a group keeps the points
+            you’ve earned.
+          </Label>
+          {home!.goals
+            .filter((g) => g.mine)
+            .map((g) => (
+              <Pressable
+                key={g.id}
+                accessibilityRole="button"
+                accessibilityLabel={'Visibility for ' + g.title}
+                onPress={() => openGoal(g.id)}
+                style={[ui.panel, { backgroundColor: c.surface }]}
+              >
+                <Label kind="heading">{g.title}</Label>
+                <View style={ui.row}>
+                  <View style={ui.fill}>
+                    <Audience goal={g} home={home!} />
+                  </View>
+                  <Icon name="right" color={c.muted} n={18} />
+                </View>
+              </Pressable>
+            ))}
+          {home!.blocked.length > 0 && (
+            <View style={ui.block}>
+              <Label kind="heading">Blocked people</Label>
+              {notice}
+              {home!.blocked.map(({ id, name }) => (
+                <View key={id} style={ui.row}>
+                  <View style={ui.fill}>
+                    <Label>{name}</Label>
+                  </View>
+                  <Button label={'Unblock ' + name} disabled={busy} onPress={() => act(() => backend.unblock(id))} />
+                </View>
+              ))}
+            </View>
+          )}
+        </Page>
+      );
+    if (screen === 'friends')
+      return (
+        <Page title="Pals" back={() => go('list')}>
+          <FriendList home={home!} />
+        </Page>
+      );
+    if (screen === 'person' && person && personId)
+      return (
+        <Profile
+          key={personId}
+          home={home!}
+          id={personId}
+          busy={busy}
+          notice={notice}
+          back={leave}
+          goals={<TheirGoals home={home!} id={personId} week={week} open={openGoal} />}
+          ask={() => act(() => backend.askPal(personId))}
+          answer={(yes) => act(() => backend.answerPal(personId, yes))}
+          nudge={() => {
+            setSent(undefined);
+            setPalId(personId);
+            visit('nudge');
+          }}
+          remove={() => {
+            setPalId(personId);
+            visit('removePal');
+          }}
+          block={() => go('block')}
+          report={() => go('report')}
+        />
+      );
+    if (screen === 'block' && person && personId)
+      return (
+        <Page title="Block" back={() => go('person')}>
+          <Label kind="title">Block {person.name}?</Label>
+          <Label>
+            You’ll stop being pals, and {person.name} can’t nudge you, send requests or use your invite links.
+            They won’t be told.
+          </Label>
+          <Label color={c.muted}>
+            If you’re in a group together, you’ll still see each other there. Leave the group to stop that.
+          </Label>
+          {notice}
+          <Button primary label="Cancel" disabled={busy} onPress={() => go('person')} />
+          <Button
+            label={'Block ' + person.name}
+            disabled={busy}
+            onPress={() =>
+              save(async () => {
+                await backend.block(personId);
+                setTab('Network');
+                setPart('Friends');
+              }, 'list')
+            }
+          />
+        </Page>
+      );
+    if (screen === 'report' && person && personId)
+      return (
+        <ReportForm
+          name={person.name}
+          busy={busy}
+          notice={notice}
+          back={() => go('person')}
+          send={(reason) =>
+            run(async () => {
+              await backend.report(personId, reason);
+              show('person');
+              setMessage('Thanks. Your report was sent.');
+            })
+          }
+        />
+      );
+    if (screen === 'picker' && strangers.length)
+      return (
+        <PalPicker
+          choices={strangers}
+          face={({ id }, n) => <Face person={home!.people[id]} n={n} />}
+          back={() => go('list')}
+          hint="These are people from your groups. Once they accept, you can nudge each other and share goals."
+          done="Request sent"
+          notice={notice}
+          add={(id) =>
+            void run(async () => {
+              show('list');
+              await backend.askPal(id);
+              await refresh();
+              setMessage('Your request is on its way to ' + home!.people[id].name + '.');
+            })
+          }
+        />
       );
     if (screen === 'invite')
       return (
@@ -224,12 +558,31 @@ export function Together({
           busy={busy}
           notice={notice}
           back={() => go('detail')}
-          save={(entry) => save(() => backend.checkIn(goal.id, entry), 'detail')}
+          audience={audience(goal, home!)}
+          save={({ shot, target, ...entry }) =>
+            save(
+              async () => {
+                if (target)
+                  await backend.editGoal(goal.id, {
+                    title: goal.title,
+                    target,
+                    color: goal.color,
+                    photo: goal.photo?.path ?? null,
+                  });
+                await withPhotos(
+                  [shot],
+                  [goal.checkIns.find((e) => e.week === entry.week)?.photo?.path],
+                  ([photo]) => backend.checkIn(goal.id, { ...entry, photo }),
+                );
+              },
+              'detail',
+            )
+          }
         />
       );
     if (screen === 'deleteGoal' && goal) {
       const count = goal.checkIns.length;
-      const names = palNames(goal, home!);
+      const names = audience(goal, home!);
       const risk = home!.goals.filter((g) => g.mine).length === 1 && streakRisk(home!.weeks, week);
       return (
         <Page title="Delete goal" back={() => go('detail')}>
@@ -246,7 +599,14 @@ export function Together({
           <Button
             label="Delete goal"
             disabled={busy}
-            onPress={() => save(() => backend.deleteGoal(goal.id), 'list')}
+            onPress={() =>
+              save(async () => {
+                await backend.deleteGoal(goal.id);
+                void backend.dropPhotos(
+                  [goal.photo, ...goal.checkIns.map((e) => e.photo)].flatMap((p) => (p ? [p.path] : [])),
+                );
+              }, 'list')
+            }
           />
         </Page>
       );
@@ -280,9 +640,14 @@ export function Together({
       return (
         <Page
           title="Goal"
-          back={() => go('list')}
+          back={leave}
           action={goal.mine && <Button compact icon="edit" label="Edit goal" onPress={() => go('edit')} />}
         >
+          {goal.photo?.uri && (
+            <View style={ui.picture}>
+              <Artwork picture={goal.photo} />
+            </View>
+          )}
           <View style={ui.tight}>
             <View style={[ui.row, { borderLeftWidth: 4, borderLeftColor: colors[colorOf(goal)], paddingLeft: s.md }]}>
               <Label kind="title">{goal.title}</Label>
@@ -335,30 +700,202 @@ export function Together({
               })}
             </View>
           )}
-          <View style={ui.block}>
-            <Label kind="heading">Check-ins</Label>
-            {!goal.checkIns.length && (
-              <Label color={c.muted}>
-                {goal.mine ? 'Your first check-in will appear here.' : 'No check-ins to show yet.'}
-              </Label>
-            )}
-            {goal.checkIns.map((entry) => (
-              <View key={entry.week} style={[ui.panel, { backgroundColor: c.surface }]}>
-                <Label kind="label" color={c.muted}>
-                  {weekLabel(entry.week, week)}
-                </Label>
-                <Label kind="label" color={entry.met ? c.success : c.muted}>
-                  {entry.met ? 'Target met' : 'Target still in progress'}
-                </Label>
-                <Label>{entry.text}</Label>
-                <Label color={c.muted}>Next target · {entry.next}</Label>
-              </View>
-            ))}
-          </View>
+          {goal.mine && home!.groups.length > 0 && (
+            <View style={ui.block}>
+              <Label kind="heading">Use in a group</Label>
+              <Label color={c.muted}>You compete with one goal in each group.</Label>
+              {home!.groups.map((g) => {
+                const current = g.members.find((m) => m.id === home!.id)?.goal;
+                const here = current === goal.id;
+                return (
+                  <Button
+                    key={g.id}
+                    disabled={busy}
+                    icon={here ? 'check' : undefined}
+                    label={here ? 'Take out of ' + g.name : current ? 'Switch ' + g.name + ' to this goal' : 'Use in ' + g.name}
+                    onPress={() => act(() => backend.setGroupGoal(g.id, here ? null : goal.id, week))}
+                  />
+                );
+              })}
+            </View>
+          )}
+          <Entries key={goal.id} home={home!} goal={goal} week={week} />
           {goal.mine && <Button label="Delete goal" disabled={busy} onPress={() => go('deleteGoal')} />}
         </Page>
       );
 
+    if (screen === 'profile')
+      return (
+        <ProfileForm
+          home={home!}
+          busy={busy}
+          notice={notice}
+          back={() => go('list')}
+          save={({ name, avatar, cover }) => {
+            const me = home!.people[home!.id] as { avatar?: Shot; cover?: Shot };
+            const { edits } = home!;
+            // The full photo is saved next to its crop, for adjusting later.
+            const full = (shot?: Shot): Shot | undefined =>
+              shot?.crop && { uri: shot.uri, path: shot.original };
+            return save(async () => {
+              await withPhotos(
+                [avatar, cover && { ...cover, banner: true }, full(avatar), full(cover)],
+                [me.avatar?.path, me.cover?.path, edits.avatar?.path, edits.cover?.path],
+                ([a, b, fullA, fullB]) =>
+                  backend.editProfile({
+                    username: name,
+                    avatar: a,
+                    cover: b,
+                    edits: {
+                      avatar: avatar?.crop && fullA ? { path: fullA, crop: avatar.crop } : undefined,
+                      cover: cover?.crop && fullB ? { path: fullB, crop: cover.crop } : undefined,
+                    },
+                  }),
+              );
+              renamed(name);
+            }, 'list');
+          }}
+        />
+      );
+    if (screen === 'notices')
+      return (
+        <Notices
+          home={home!}
+          notices={notices}
+          prompts={reminders.map((p) => ({
+            ...p,
+            open: () => {
+              readAll();
+              p.open();
+            },
+          }))}
+          back={() => {
+            go('list');
+            readAll();
+          }}
+          open={(n) => {
+            readAll();
+            if (n.goal) return openGoal(n.goal);
+            if (home!.groups.some((g) => g.id === n.group)) return openGroup(n.group!);
+            // An invite or a request is answered in Network.
+            setTab('Network');
+            setPart(n.group ? 'Groups' : 'Friends');
+            go('list');
+          }}
+        />
+      );
+    if (screen === 'nudge' && pal)
+      return (
+        <Nudge
+          key={pal.id}
+          face={<Face person={home!.people[pal.id] ?? pal} n={48} />}
+          name={pal.name}
+          back={leave}
+          footnote={pal.name + ' will find it behind the bell in the app.'}
+          notice={notice}
+          send={async ({ message: text, quote, image }) => {
+            let worked = false;
+            let full = false;
+            await run(async () => {
+              const shot = image && 'uri' in image ? { uri: image.uri } : undefined;
+              await withPhotos([shot], [], async ([photo]) => {
+                full = !(await backend.nudge(pal.id, { message: text, quote, photo }));
+                if (full) throw new Error('Limit');
+              });
+              worked = true;
+              setSent(pal.name);
+              show('list');
+            });
+            if (full) setMessage('That’s 5 nudges to ' + pal.name + ' today. Try again tomorrow.');
+            return worked;
+          }}
+        />
+      );
+    if (screen === 'removePal' && pal)
+      return (
+        <Page title="Remove pal" back={leave}>
+          <Label kind="title">Are you sure?</Label>
+          <Label>
+            You and {pal.name} will stop seeing each other’s shared goals, and your nudges to each other will
+            be deleted.
+          </Label>
+          <Label color={c.muted}>
+            You’ll still see each other in groups you’re both in. To be pals again, one of you sends a new link.
+          </Label>
+          {notice}
+          <Button primary label={'Keep ' + pal.name} disabled={busy} onPress={leave} />
+          <Button
+            label={'Remove ' + pal.name}
+            disabled={busy}
+            onPress={() => save(() => backend.removePal(pal.id), 'list')}
+          />
+        </Page>
+      );
+    if (screen === 'groupForm')
+      return (
+        <GroupForm
+          group={group}
+          busy={busy}
+          notice={notice}
+          back={() => go(group ? 'groupSettings' : 'list')}
+          save={(name, prize) =>
+            save(
+              async () => {
+                if (group) await backend.editGroup(group.id, name, prize);
+                else {
+                  setGroupId(await backend.createGroup(name, prize, week));
+                  setGroupTab('Feed');
+                  setOrigins({ ...origins, group: 'list' });
+                }
+              },
+              group ? 'group' : 'groupSettings',
+            )
+          }
+        />
+      );
+    if (screen === 'groupGoal' && group)
+      return (
+        <GroupGoal
+          home={home!}
+          group={group}
+          busy={busy}
+          notice={notice}
+          back={() => go('group')}
+          add={() => go('new')}
+          pick={(id) => save(() => backend.setGroupGoal(group.id, id, week), 'group')}
+        />
+      );
+    if (screen === 'groupSettings' && group)
+      return (
+        <GroupSettings
+          home={home!}
+          group={group}
+          busy={busy}
+          notice={notice}
+          back={() => go('group')}
+          invite={(id) => act(() => backend.inviteToGroup(group.id, id))}
+          edit={() => go('groupForm')}
+          leave={() => save(() => backend.leaveGroup(group.id), 'list')}
+        />
+      );
+    if (screen === 'group' && group)
+      return (
+        <GroupPage
+          key={group.id}
+          home={home!}
+          week={week}
+          group={group}
+          tab={groupTab}
+          select={setGroupTab}
+          busy={busy}
+          notice={notice}
+          back={leave}
+          choose={() => go('groupGoal')}
+          settings={() => go('groupSettings')}
+          react={(owner, at, kind) => act(() => backend.react(group.id, owner, at, kind))}
+          vote={(person) => act(() => backend.vote(group.id, person, week))}
+        />
+      );
     if (!home)
       return (
         <View style={[ui.content, { paddingTop: s.xl }]}>
@@ -366,16 +903,18 @@ export function Together({
           {message && <Button label="Try again" onPress={() => run(refresh)} />}
         </View>
       );
-    const visit = (id: string, next: Screen) => {
+    // These return to the goal itself, which then goes back to the tabs.
+    const begin = (id: string, next: Screen) => {
       select(id);
+      setOrigins({ ...origins, detail: 'list' });
       go(next);
     };
     const props = {
       home,
       week,
       username,
-      open: (id: string) => visit(id, 'detail'),
-      check: (id: string) => visit(id, 'check'),
+      open: openGoal,
+      check: (id: string) => begin(id, 'check'),
       add: () => go('new'),
       settings: () => go('settings'),
     };
@@ -406,15 +945,51 @@ export function Together({
             {...props}
             list={asList}
             change={() => setAsList(!asList)}
-            edit={(id) => visit(id, 'edit')}
-            network={() => setTab('Network')}
+            edit={(id) => begin(id, 'edit')}
+            network={() => go('friends')}
+            profile={() => go('profile')}
           />
         )}
         {tab === 'Network' && (
           <NetworkTab
             {...props}
             busy={busy}
-            notice={notice}
+            part={part}
+            setPart={setPart}
+            nudge={(id) => {
+              setSent(undefined);
+              setPalId(id);
+              visit('nudge');
+            }}
+            answer={(id, yes) => act(() => backend.answerPal(id, yes))}
+            choose={strangers.length ? () => go('picker') : undefined}
+            groups={
+              practicing ? (
+                <Label color={c.muted}>Groups need other people, so they’re not part of practice mode.</Label>
+              ) : (
+                <GroupList
+                  home={home}
+                  week={week}
+                  busy={busy}
+                  open={(id) => openGroup(id)}
+                  create={() => {
+                    setGroupId(undefined);
+                    go('groupForm');
+                  }}
+                  answer={(id, yes) => act(() => backend.answerGroup(id, yes, week))}
+                />
+              )
+            }
+            notice={
+              <>
+                {notice}
+                {sent && (
+                  <View accessibilityLiveRegion="polite">
+                    <Label color={c.success}>Your nudge is on its way to {sent}.</Label>
+                  </View>
+                )}
+              </>
+            }
             invite={() =>
               run(async () => {
                 setLink(inviteLink(location.origin + location.pathname, await backend.createInvite()));
@@ -427,6 +1002,7 @@ export function Together({
           tab={tab}
           change={(next) => {
             setMessage(undefined);
+            setSent(undefined);
             setTab(next);
           }}
         />
@@ -435,7 +1011,31 @@ export function Together({
   }
   if (intro === 'wait' && !message) return null;
   const content = () => (
-    <View style={{ flex: 1, width: '100%', maxWidth: 600, alignSelf: 'center' }}>{page()}</View>
+    <Social.Provider
+      value={{
+        notifications: () => go('notices'),
+        unread: [...notices, ...reminders].some((n) => !n.read),
+        profile: () => {},
+        reactions: {},
+        react: () => {},
+      }}
+    >
+      <People.Provider
+        value={{
+          view,
+          react: (target, at, kind) => {
+            const via = groupOf(target, home!);
+            void act(() =>
+              via
+                ? backend.react(via.id, target.ownerId, at, kind)
+                : backend.reactToPal(target.id, at, kind),
+            );
+          },
+        }}
+      >
+        <View style={{ flex: 1, width: '100%', maxWidth: 600, alignSelf: 'center' }}>{page()}</View>
+      </People.Provider>
+    </Social.Provider>
   );
   if (intro === 'none' || intro === 'wait') return content();
   return (
@@ -445,11 +1045,15 @@ export function Together({
   );
 }
 
+type Shot = ProfileShot & { banner?: boolean };
+const shotOf = (image?: Picture): Shot | undefined => (image && 'uri' in image ? { ...image } : undefined);
+
 type FormProps = { busy: boolean; notice: ReactNode; back: () => void };
 
 const palette = Object.keys(colors) as (keyof typeof colors)[];
 
 function GoalForm({
+  home,
   exists,
   started,
   busy,
@@ -458,17 +1062,21 @@ function GoalForm({
   save,
   ...initial
 }: FormProps & {
+  // Set for a new goal, which can be shared right away.
+  home?: Home;
   exists?: boolean;
   started?: boolean;
   title: string;
   target?: string;
   color: keyof typeof colors;
-  save: (fields: GoalFields) => void;
+  photo?: Picture;
+  save: (fields: Omit<GoalFields, 'photo'> & { shot?: Shot; watchers: Watchers }) => void;
 }) {
+  const [watchers, setWatchers] = useState<Watchers>({ pals: [], groups: [] });
+  const [photo, setPhoto] = useState(initial.photo);
   const [title, setTitle] = useState(initial.title);
   const [target, setTarget] = useState(initial.target ?? '');
   const [color, setColor] = useState(initial.color);
-  const c = usePalette();
   return (
     <Page title={exists ? 'Edit goal' : 'Add goal'} back={back}>
       <Field label="My goal" placeholder="What do you want to achieve?" value={title} set={setTitle} />
@@ -484,13 +1092,14 @@ function GoalForm({
         <Label>Card color</Label>
         <ColorPicker value={color} set={setColor} />
       </View>
-      {!exists && <Label color={c.muted}>Only you can see it until you choose to share.</Label>}
+      {!practicing && <Photo image={photo} set={setPhoto} />}
+      {home && <Sharing home={home} value={watchers} set={setWatchers} />}
       {notice}
       <Button
         primary
         label={exists ? 'Save changes' : 'Create goal'}
         disabled={busy || !title.trim()}
-        onPress={() => save({ title: title.trim(), target: target.trim(), color })}
+        onPress={() => save({ title: title.trim(), target: target.trim(), color, shot: shotOf(photo), watchers })}
       />
     </Page>
   );
@@ -503,27 +1112,38 @@ function CheckInForm({
   notice,
   back,
   save,
-}: FormProps & { goal: SharedGoal; week: string; save: (entry: CheckIn) => void }) {
+  audience: watchers,
+}: FormProps & {
+  goal: SharedGoal;
+  week: string;
+  audience: string[];
+  // The target is there only when the goal had none and one was written here.
+  save: (entry: Omit<CheckInFields, 'photo'> & { shot?: Shot; target?: string }) => void;
+}) {
   const old = goal.checkIns.find((e) => e.week === week);
   const [text, setText] = useState(old?.text ?? '');
   const [next, setNext] = useState(old?.next ?? '');
   const [met, setMet] = useState(old?.met);
+  const [photo, setPhoto] = useState<Picture | undefined>(old?.photo);
   // Keep the week this form was opened in, even if midnight passes meanwhile.
   const [opened] = useState(week);
   const target = targetFor(goal, opened);
+  const [aim, setAim] = useState('');
   const c = usePalette();
   return (
     <Page title={old ? 'Edit check-in' : 'Check in'} back={back}>
       <Label kind="title">{goal.title}</Label>
-      {!!target && (
+      {target ? (
         <View style={ui.tight}>
           <Label color={c.muted}>This week’s target</Label>
           <Label>{target}</Label>
         </View>
+      ) : (
+        <Field label="This week’s target (optional)" placeholder="What did you aim to do?" value={aim} set={setAim} />
       )}
       <Field label="What I did" placeholder="How did it go?" max={1000} value={text} set={setText} />
       <View style={ui.tight}>
-        <Label>{target ? 'Did you hit your target?' : 'Did you make progress?'}</Label>
+        <Label>{target || aim.trim() ? 'Did you hit your target?' : 'Did you make progress?'}</Label>
         <View style={ui.wrap}>
           {[true, false].map((answer) => (
             <Button
@@ -537,15 +1157,16 @@ function CheckInForm({
         </View>
       </View>
       <Field label="Next week’s target" placeholder="One specific step" value={next} set={setNext} />
-      {goal.sharedWith.length > 0 && (
-        <Label color={c.muted}>The pals you share this goal with will see this check-in.</Label>
+      {!practicing && <Photo image={photo} set={setPhoto} />}
+      {watchers.length > 0 && (
+        <Label color={c.muted}>{watchers.join(', ')} will see this check-in.</Label>
       )}
       {notice}
       <Button
         primary
         label="Save check-in"
         disabled={busy || met === undefined || !text.trim() || !next.trim()}
-        onPress={() => save({ week: opened, text: text.trim(), met: !!met, next: next.trim() })}
+        onPress={() => save({ week: opened, text: text.trim(), met: !!met, next: next.trim(), shot: shotOf(photo), target: aim.trim() || undefined })}
       />
     </Page>
   );

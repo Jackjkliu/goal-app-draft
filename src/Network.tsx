@@ -94,7 +94,7 @@ export function Network({
   if (recipient)
     return (
       <Nudge
-        data={data}
+        face={<Avatar data={data} name={recipient} n={48} />}
         name={recipient}
         previous={notes[recipient]}
         back={back}
@@ -119,8 +119,8 @@ export function Network({
   if (screen === 'picker')
     return (
       <PalPicker
-        data={data}
-        pals={data.pals}
+        choices={data.friends.filter((name) => !data.pals.includes(name)).map((name) => ({ id: name, name }))}
+        face={({ name }, n) => <Avatar data={data} name={name} n={n} />}
         back={back}
         add={(name) => {
           markAdded(name);

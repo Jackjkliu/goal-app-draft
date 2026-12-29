@@ -1,9 +1,8 @@
 import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
-import { PGlite } from '@electric-sql/pglite';
+import type { PGlite } from '@electric-sql/pglite';
+import { openWorld } from './world.ts';
 
-// Runs the real migrations in local Postgres. Only Supabase's sign-in is stubbed.
 const owner = '00000000-0000-4000-8000-000000000001';
 const pal = '00000000-0000-4000-8000-000000000002';
 const stranger = '00000000-0000-4000-8000-000000000003';
@@ -11,30 +10,9 @@ const goal = '00000000-0000-4000-8000-0000000000aa';
 const tables = ['profiles', 'pals', 'invites', 'goals', 'goal_shares', 'entries'];
 let db: PGlite;
 
-before(async () => {
-  db = new PGlite();
-  await db.exec(`
-    create role anon; create role authenticated; create role supabase_auth_admin;
-    create schema auth; grant usage on schema auth to anon, authenticated;
-    create table auth.users (id uuid primary key);
-    create function auth.uid() returns uuid language sql stable
-      as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-    -- Match Supabase's permissive defaults, so a missing revoke fails here too.
-    alter default privileges in schema public grant all on tables to anon, authenticated;
-    alter default privileges in schema public grant all on functions to anon, authenticated;
-  `);
-  const folder = new URL('../supabase/migrations/', import.meta.url);
-  for (const file of readdirSync(folder).sort()) await db.exec(readFileSync(new URL(file, folder), 'utf8'));
-});
+let as: Awaited<ReturnType<typeof openWorld>>['as'];
+before(async () => ({ db, as } = await openWorld()));
 after(() => db.close());
-
-async function as<T = Record<string, unknown>>(user: string | null, sql: string, args: unknown[] = []) {
-  return db.transaction(async (tx) => {
-    await tx.query("select set_config('request.jwt.claim.sub', $1, true)", [user ?? '']);
-    await tx.exec('set local role ' + (user ? 'authenticated' : 'anon'));
-    return (await tx.query<T>(sql, args)).rows;
-  });
-}
 const count = async (user: string, table: string) => (await as(user, `select id from ${table}`)).length;
 const share = () => as(owner, 'insert into goal_shares (goal_id, pal) values ($1, $2)', [goal, pal]);
 const invite = async () => (await as<{ token: string }>(owner, 'select create_invite() as token'))[0].token;

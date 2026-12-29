@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClientOptions } from '@supabase/supabase-js';
-import type { Backend } from './backend.ts';
+import type { Backend, Home, Notice, Photo, PhotoEdit, PhotoEdits } from './backend.ts';
 
 // This key ships inside the app, so it must be the one the database rules apply to.
 export function isPublicKey(key: string) {
@@ -9,6 +9,12 @@ export function isPublicKey(key: string) {
   } catch {
     return false;
   }
+}
+
+// Like crypto.randomUUID, which is missing when a phone opens the preview over plain http.
+function randomId() {
+  const hex = [...crypto.getRandomValues(new Uint8Array(16))].map((n) => n.toString(16).padStart(2, '0'));
+  return hex.join('').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
 }
 
 export function supabaseBackend(
@@ -26,6 +32,25 @@ export function supabaseBackend(
     const { data, error } = await db.auth.getSession();
     if (error) throw error;
     return data.session?.user;
+  }
+  // Photo links last an hour. Reusing them keeps pictures from reloading on every check.
+  const links = new Map<string, { uri: string; until: number }>();
+  async function photoLinks(paths: (string | null)[]) {
+    const now = Date.now();
+    const missing = [...new Set(paths)].filter((p): p is string => !!p && !((links.get(p)?.until ?? 0) > now));
+    if (missing.length) {
+      const { data } = await db.storage.from('photos').createSignedUrls(missing, 3600);
+      for (const { path, signedUrl } of data ?? [])
+        if (path && signedUrl) links.set(path, { uri: signedUrl, until: now + 50 * 60_000 });
+    }
+    // A photo that can't be opened right now still keeps its place.
+    return (path: string | null): Photo | undefined =>
+      path ? { path, uri: links.get(path)?.uri ?? '' } : undefined;
+  }
+  async function call(name: string, args?: object) {
+    const { data, error } = await db.rpc(name, args);
+    if (error) throw error;
+    return data;
   }
   return {
     async me() {
@@ -80,39 +105,89 @@ export function supabaseBackend(
       const who = await user();
       if (!who) throw new Error('Not signed in');
       // Row security decides what comes back: your own rows and what pals share.
-      const [goals, people, weeks] = await Promise.all([
+      const [goals, people, weeks, pals, social, notices, kept, known] = await Promise.all([
         db
           .from('goals')
-          .select('id, title, target, color, owner, entries(week_start, text, met, next), goal_shares(pal)')
+          .select('id, title, target, color, photo, owner, entries(week_start, text, met, next, photo, entry_reactions(person, kind)), goal_shares(pal)')
           .order('created_at'),
-        db.from('profiles').select('id, username').order('username'),
-        db.from('active_weeks').select('week_start').order('week_start', { ascending: false }),
+        db.from('profiles').select('id, username, avatar, cover').order('username'),
+        db.from('active_weeks').select('week_start, was_shared, was_private').order('week_start', { ascending: false }),
+        db.from('pals').select('a, b'),
+        call('my_groups') as Promise<{ groups: Home['groups']; invites: Home['groupInvites'] }>,
+        call('my_notices') as Promise<(Omit<Notice, 'photo'> & { photo: string | null })[]>,
+        db.from('photo_edits').select('edits'),
+        call('my_people') as Promise<Pick<Home, 'requests' | 'asked' | 'blocked'>>,
       ]);
       if (goals.error) throw goals.error;
       if (people.error) throw people.error;
       if (weeks.error) throw weeks.error;
+      if (pals.error) throw pals.error;
+      if (kept.error) throw kept.error;
+      const edits: PhotoEdits = kept.data[0]?.edits ?? {};
+      const palIds = new Set(pals.data.map((p) => (p.a === who.id ? p.b : p.a)));
+      const photo = await photoLinks([
+        ...goals.data.flatMap((g) => [g.photo, ...g.entries.map((e) => e.photo)]),
+        ...people.data.flatMap((p) => [p.avatar, p.cover]),
+        ...notices.map((n) => n.photo),
+        edits.avatar?.path ?? null,
+        edits.cover?.path ?? null,
+      ]);
+      const full = (edit?: PhotoEdit) => edit && { ...edit, ...photo(edit.path)! };
       const names = new Map(people.data.map((p) => [p.id, p.username as string]));
+      // A goal counts as shared once a pal or a group can see it.
+      const inGroup = new Set(
+        social.groups.flatMap((g) => g.members.filter((m) => m.id === who.id).map((m) => m.goal)),
+      );
+      const own = goals.data.filter((g) => g.owner === who.id);
+      const weeksOf = (shared: boolean) => [
+        ...own
+          .filter((g) => shared === (g.goal_shares.length > 0 || inGroup.has(g.id)))
+          .flatMap((g) => g.entries.map((e) => e.week_start as string)),
+        // Weeks from goals that have been deleted.
+        ...weeks.data.filter((w) => (shared ? w.was_shared : w.was_private)).map((w) => w.week_start as string),
+      ];
       return {
+        ...known,
+        streaks: { shared: weeksOf(true), private: weeksOf(false) },
         weeks: weeks.data.map((w) => w.week_start),
-        pals: people.data.filter((p) => p.id !== who.id).map((p) => ({ id: p.id, name: p.username })),
+        id: who.id,
+        people: Object.fromEntries(
+          people.data.map((p) => [p.id, { name: p.username, avatar: photo(p.avatar), cover: photo(p.cover) }]),
+        ),
+        edits: { avatar: full(edits.avatar), cover: full(edits.cover) },
+        groups: social.groups,
+        groupInvites: social.invites,
+        notices: notices.map((n) => ({ ...n, photo: photo(n.photo) })),
+        pals: people.data.filter((p) => palIds.has(p.id)).map((p) => ({ id: p.id, name: p.username })),
         goals: goals.data.map((g) => ({
           id: g.id,
           title: g.title,
           target: g.target,
           color: g.color,
+          photo: photo(g.photo),
           mine: g.owner === who.id,
+          direct: g.owner !== who.id && g.goal_shares.some((share) => share.pal === who.id),
           owner: names.get(g.owner) ?? '',
           ownerId: g.owner,
           checkIns: g.entries
-            .map((e) => ({ week: e.week_start, text: e.text, met: e.met, next: e.next }))
+            .map((e) => ({
+              week: e.week_start,
+              text: e.text,
+              met: e.met,
+              next: e.next,
+              photo: photo(e.photo),
+              reactions: Object.fromEntries(e.entry_reactions.map((r) => [r.person, r.kind])),
+            }))
             .sort((a, b) => b.week.localeCompare(a.week)),
           sharedWith: g.owner === who.id ? g.goal_shares.map((share) => share.pal) : [],
         })),
       };
     },
     async addGoal(fields) {
-      const { error } = await db.from('goals').insert(fields);
+      const id = randomId();
+      const { error } = await db.from('goals').insert({ id, ...fields });
       if (error) throw error;
+      return id;
     },
     async editGoal(goal, fields) {
       const { error } = await db.from('goals').update(fields).eq('id', goal);
@@ -138,10 +213,64 @@ export function supabaseBackend(
       if (error) throw error;
     },
     async deleteAccount() {
+      const who = await user();
+      // Files aren't part of the database, so they don't go with the account.
+      for (let more = !!who; more && who; ) {
+        const { data, error } = await db.storage.from('photos').list(who.id, { limit: 100 });
+        if (error) throw error;
+        more = data.length > 0;
+        if (!more) break;
+        const gone = await db.storage.from('photos').remove(data.map((f) => who.id + '/' + f.name));
+        if (gone.error) throw gone.error;
+        // Nothing removed means trying again would never end.
+        if (!gone.data.length) throw new Error('Photos could not be deleted');
+      }
       const { error } = await db.rpc('delete_account');
       if (error) throw error;
       // The account is gone either way, so a failure here isn't worth reporting.
       await db.auth.signOut({ scope: 'local' });
     },
+    askPal: (other) => call('ask_pal', { other }),
+    answerPal: (other, yes) => call('answer_pal_request', { other, yes }),
+    block: (other) => call('block_person', { other }),
+    unblock: (other) => call('unblock_person', { other }),
+    report: (about, reason) => call('report_person', { about, reason }),
+    reactToPal: (goal, week, kind) => call('react_to_check_in', { goal, week, kind }),
+    async removePal(pal) {
+      const { error } = await db.from('pals').delete().or(`a.eq.${pal},b.eq.${pal}`);
+      if (error) throw error;
+    },
+    async addPhoto(photo) {
+      const who = await user();
+      if (!who) throw new Error('Not signed in');
+      const path = who.id + '/' + randomId() + '.jpg';
+      const { error } = await db.storage.from('photos').upload(path, photo, { contentType: 'image/jpeg' });
+      if (error) throw error;
+      return path;
+    },
+    async dropPhotos(paths) {
+      // Best effort: a leftover file is private, and goes with the account.
+      if (paths.length) await db.storage.from('photos').remove(paths).catch(() => {});
+    },
+    editProfile: ({ username, avatar, cover, edits }) =>
+      call('save_profile', { name: username, avatar, cover, edits }),
+    async nudge(pal, note) {
+      const { error } = await db.rpc('send_nudge', { pal, ...note });
+      if (error?.code === 'P0002') return false;
+      if (error) throw error;
+      return true;
+    },
+    async readNotices() {
+      const { error } = await db.from('notices').update({ read: true }).eq('read', false);
+      if (error) throw error;
+    },
+    createGroup: (name, prize, week) => call('create_group', { name, prize, week }),
+    editGroup: (target, name, prize) => call('edit_group', { target, name, prize }),
+    inviteToGroup: (target, pal) => call('invite_to_group', { target, pal }),
+    answerGroup: (target, yes, week) => call('answer_group_invite', { target, yes, week }),
+    leaveGroup: (target) => call('leave_group', { target }),
+    setGroupGoal: (target, goal, week) => call('set_group_goal', { target, goal, week }),
+    react: (target, owner, week, kind) => call('react_in_group', { target, owner, week, kind }),
+    vote: (target, candidate, week) => call('vote_in_group', { target, candidate, week }),
   };
 }
