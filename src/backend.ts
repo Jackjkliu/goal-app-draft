@@ -15,7 +15,7 @@ export type PhotoEdits = { avatar?: PhotoEdit; cover?: PhotoEdit };
 export type Person = { name: string; avatar?: { uri: string }; cover?: { uri: string } };
 export type Notice = {
   id: number;
-  kind: 'nudge' | 'pal' | 'pal_request' | 'shared' | 'check_in' | 'group_invite' | 'group_join';
+  kind: 'nudge' | 'pal' | 'pal_request' | 'shared' | 'check_in' | 'group_invite' | 'group_join' | 'idea';
   actor: string;
   name: string;
   at: string;
@@ -43,7 +43,11 @@ export type SharedGoal = {
   checkIns: CheckIn[];
   // Pal ids. Only filled in for your own goals.
   sharedWith: string[];
+  // Whether the owner asked for ideas, and the ones so far, oldest first.
+  ideasOpen?: boolean;
+  ideas?: { id: string; person: string; text: string; votes: string[] }[];
 };
+export type ChatTurn = { role: 'user' | 'assistant'; content: string };
 export type GoalFields = { title: string; target: string; color: string; photo?: string | null };
 export type Home = {
   goals: SharedGoal[];
@@ -55,6 +59,8 @@ export type Home = {
   id: string;
   // People asking to be your pal, people you've asked, and people you've blocked.
   requests: { id: string; name: string }[];
+  // Whether you've made a recovery code.
+  recovery: boolean;
   asked: string[];
   blocked: { id: string; name: string }[];
   // Everyone you may see, by id: you, your pals and people in your groups.
@@ -73,6 +79,10 @@ export type Backend = {
   me(): Promise<Me | null>;
   // Who sent an invite, or null once it's full, expired or turned off, or for people you already know.
   inviter(token: string): Promise<string | null>;
+  // Makes a new code and retires the old one. It can't be shown again later.
+  recoveryCode(): Promise<string>;
+  // Signs this device in to the account the code belongs to. False when there isn't one.
+  recover(code: string): Promise<boolean>;
   // Counts the use, saves the name and makes the pair pals, or does none of it.
   join(token: string, username: string): Promise<boolean>;
   // For someone who already joined.
@@ -101,6 +111,13 @@ export type Backend = {
   report(person: string, reason: string): Promise<void>;
   // For a goal shared straight with you. Groups use react below.
   reactToPal(goal: string, week: string, kind: Reaction | null): Promise<void>;
+  askForIdeas(goal: string, open: boolean): Promise<void>;
+  // False when you already have three ideas on this goal.
+  suggestIdea(goal: string, text: string): Promise<boolean>;
+  backIdea(idea: string, yes: boolean): Promise<void>;
+  removeIdea(idea: string): Promise<void>;
+  // The coach's next reply, or null once today's messages are used up.
+  coach(goal: string | null, turns: ChatTurn[]): Promise<string | null>;
   // Resolves to the photo's path.
   addPhoto(photo: Blob): Promise<string>;
   // Clears files nothing points at anymore.
@@ -144,6 +161,13 @@ export function practiceBackend(box: Box): Backend {
     throw new Error('Not in practice mode');
   };
   return {
+    recoveryCode: needsServer,
+    askForIdeas: needsServer,
+    suggestIdea: needsServer,
+    backIdea: needsServer,
+    removeIdea: needsServer,
+    coach: needsServer,
+    recover: needsServer,
     removePal: needsServer,
     askPal: needsServer,
     answerPal: needsServer,
@@ -184,7 +208,7 @@ export function practiceBackend(box: Box): Backend {
       const alone = goals.filter((g) => !g.sharedWith.length).flatMap((g) => g.checkIns.map((e) => e.week));
       const gone = weeks.filter((w) => !shared.includes(w) && !alone.includes(w));
       const streaks = { shared, private: [...alone, ...gone] };
-      const rest = { requests: [], asked: [], blocked: [], streaks, edits: {}, weeks, id: 'me', groups: [], groupInvites: [], notices: [] };
+      const rest = { recovery: true, requests: [], asked: [], blocked: [], streaks, edits: {}, weeks, id: 'me', groups: [], groupInvites: [], notices: [] };
       const people: Home['people'] = { me: { name: me?.username ?? '' } };
       if (!used) return { ...rest, goals, pals: [], people };
       people.mira = { name: practice.inviter };

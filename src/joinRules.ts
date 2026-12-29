@@ -8,6 +8,16 @@ export function nextStep(at: { username?: string; inviter?: string | null }): St
   return at.inviter ? 'invite' : 'home';
 }
 
+// Turns what someone typed into the 16 characters a recovery code really is.
+// Codes look like 7K2M-9QXF-4T8B-W3HC and never contain I, L, O or U.
+export function readCode(text: string): string {
+  return text
+    .toUpperCase()
+    .replace(/O/g, '0')
+    .replace(/[IL]/g, '1')
+    .replace(/[^0-9A-Z]/g, '');
+}
+
 export const cleanName = (text: string) => text.trim().replace(/\s+/g, ' ');
 
 // The message to show when a name isn't allowed, or null when it's fine.

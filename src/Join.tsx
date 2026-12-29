@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Me } from './backend';
 import { connect, practicing } from './connect';
 import { FontContext, useAppFonts } from './fonts';
-import { cleanName, nameProblem, nextStep, readInvite } from './joinRules';
+import { cleanName, nameProblem, nextStep, readCode, readInvite } from './joinRules';
 import { space as s, usePalette } from './theme';
 import { Together } from './Together';
 import { useAction } from './useAction';
@@ -70,17 +70,16 @@ function Flow() {
   const [inviter, setInviter] = useState<string | null>();
   const [text, setText] = useState('');
   const [joined, setJoined] = useState<string>();
+  // What's typed so far while getting an account back.
+  const [code, setCode] = useState<string>();
   const { run, busy, message, setMessage } = useAction();
 
-  const load = () =>
-    run(async () => {
-      const [who, from] = await Promise.all([
-        backend.me(),
-        invite ? backend.inviter(invite) : null,
-      ]);
-      setInviter(from);
-      setMe(who);
-    });
+  async function look() {
+    const [who, from] = await Promise.all([backend.me(), invite ? backend.inviter(invite) : null]);
+    setInviter(from);
+    setMe(who);
+  }
+  const load = () => run(look);
 
   useEffect(() => {
     if (invite) sessionStorage.setItem(key, invite);
@@ -127,6 +126,55 @@ function Flow() {
       finishInvite();
     });
 
+  const recover = () =>
+    run(async () => {
+      if (!(await backend.recover(readCode(code!))))
+        return setMessage('No account has that code. Check each letter, and use the newest code you made.');
+      // An invite that was just opened still gets its answer afterwards.
+      await look();
+      setCode(undefined);
+    });
+  const returning = !practicing && (
+    <Button
+      label="I have a recovery code"
+      disabled={busy}
+      onPress={() => {
+        setMessage(undefined);
+        setCode('');
+      }}
+    />
+  );
+  if (code !== undefined && !me?.username)
+    return (
+      <Screen id="recover" title="Welcome back">
+        <Label color={c.muted}>Enter your recovery code to open your account on this device.</Label>
+        <Field
+          label="Recovery code"
+          value={code}
+          set={setCode}
+          placeholder="XXXX-XXXX-XXXX-XXXX"
+          max={40}
+          multi={false}
+          input={{
+            autoCapitalize: 'characters',
+            autoComplete: 'off',
+            autoCorrect: false,
+            spellCheck: false,
+            onSubmitEditing: () => code.trim() && recover(),
+          }}
+        />
+        <Button primary label="Open my account" disabled={!code.trim() || busy} onPress={recover} />
+        {notice}
+        <Button
+          label="Back"
+          disabled={busy}
+          onPress={() => {
+            setMessage(undefined);
+            setCode(undefined);
+          }}
+        />
+      </Screen>
+    );
   if (step === 'closed')
     return (
       <Screen id={step} title="You need an invite">
@@ -137,6 +185,7 @@ function Flow() {
               : 'Ask a friend for an invite, then tap the link in their message.'}
           </Label>
         )}
+        {returning}
         {practicing && (
           <Label kind="label" color={c.muted}>
             Practice mode. Add #practice to the end of this address to try an invite.
@@ -167,6 +216,7 @@ function Flow() {
         )}
         <Button primary label="Join" disabled={!name || !!problem || busy} onPress={join} />
         {notice}
+        {returning}
         {practicing && (
           <Label kind="label" color={c.muted}>
             Practice mode. Nothing leaves this browser tab.

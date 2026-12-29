@@ -175,6 +175,7 @@ export function noticeText(n: Notice) {
   if (n.kind === 'pal_request') return n.name + ' wants to be your pal';
   if (n.kind === 'shared') return n.name + ' shared “' + n.title + '” with you';
   if (n.kind === 'check_in') return n.name + ' checked in on “' + n.title + '”';
+  if (n.kind === 'idea') return n.name + ' suggested an idea for “' + n.title + '”';
   if (n.kind === 'group_invite') return n.name + ' invited you to ' + n.groupName;
   return n.name + ' joined ' + n.groupName;
 }

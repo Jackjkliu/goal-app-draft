@@ -23,6 +23,17 @@ export function targetFor(goal: { target: string; checkIns: { week: string; next
   return earlier.sort((a, b) => b.week.localeCompare(a.week))[0]?.next ?? goal.target;
 }
 
+// Where a new target belongs: the check-in whose next step it replaces, or the goal
+// itself. After this week's check-in, that's next week's target.
+export function aimFor<T extends { week: string; next: string }>(goal: { checkIns: T[] }, week: string) {
+  const done = goal.checkIns.find((c) => c.week === week);
+  const earlier = goal.checkIns.filter((c) => c.week < week && c.next);
+  return {
+    entry: done ?? earlier.sort((a, b) => b.week.localeCompare(a.week))[0],
+    label: done ? 'next week’s target' : 'this week’s target',
+  };
+}
+
 const weekBefore = (week: string) => new Date(Date.parse(week) - 7 * day).toISOString().slice(0, 10);
 
 // Weeks in a row with a check-in on any goal. This week only adds to it, so a

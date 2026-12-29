@@ -10,6 +10,15 @@ import { usePalette } from './theme';
 
 export type Note = { message: string; quote: string; image?: Picture };
 
+// What to send. An empty box sends its example, unless the nudge already says something.
+export function readyNote(note: Note, name: string, quoting: boolean): Note {
+  const quote = quoting ? note.quote.trim() || exampleQuote : '';
+  const blank = quote || note.image ? '' : exampleFor(name);
+  return { ...note, message: note.message.trim() || blank, quote };
+}
+export const exampleQuote = 'A small step still counts.';
+export const exampleFor = (name: string) => 'I’m rooting for you, ' + name.split(' ')[0] + '!';
+
 function useNudgeMotion() {
   const initial = useReducedMotion();
   const [reduced, set] = useState(initial);
@@ -47,13 +56,13 @@ export function Nudge({
   notice?: ReactNode;
 }) {
   const c = usePalette();
-  const [note, set] = useState<Note>(
-    previous ?? { message: 'I’m rooting for you, ' + name.split(' ')[0] + '!', quote: '' },
-  );
+  const [draft, set] = useState<Note>(previous ?? { message: '', quote: '' });
   const [review, preview] = useState(!!previous);
   const [quote, attach] = useState(!!previous?.quote);
   const [sending, start] = useState(false);
   const reduced = useNudgeMotion();
+  const note = readyNote(draft, name, quote);
+  const example = !draft.message.trim() && !!note.message;
   // The latest send, without a new one restarting the timer and sending twice.
   const latest = useRef(send);
   latest.current = send;
@@ -66,7 +75,7 @@ export function Nudge({
       reduced ? 580 : duration + 20,
     );
     return () => clearTimeout(timer);
-  }, [sending, note, reduced]);
+  }, [sending, draft, reduced]);
   return (
     <Page
       key={review ? 'preview' : 'edit'}
@@ -91,6 +100,11 @@ export function Nudge({
                 <Artwork picture={note.image} />
               </View>
             )}
+            {example && (
+              <Label kind="label" color={c.muted}>
+                Example message
+              </Label>
+            )}
             {!!note.message && <Label>{note.message}</Label>}
             {!!note.quote && <Label kind="heading">“{note.quote}”</Label>}
             {sending && <NudgeStar reduced={reduced} />}
@@ -111,23 +125,33 @@ export function Nudge({
         <>
           <Field
             label="Message"
-            placeholder="Write a few words of encouragement"
-            value={note.message}
-            set={(message) => set({ ...note, message })}
+            placeholder={'Ex. ' + exampleFor(name)}
+            value={draft.message}
+            set={(message) => set({ ...draft, message })}
           />
+          {!draft.message.trim() && (
+            <Label kind="label" color={c.muted}>
+              {example ? 'Write your own, or leave it empty to send the example.' : 'Add a few words of your own if you like.'}
+            </Label>
+          )}
           {quote ? (
             <View style={ui.tight}>
               <Field
                 label="Quote"
-                placeholder="Add a favorite line"
-                value={note.quote}
-                set={(text) => set({ ...note, quote: text })}
+                placeholder={'Ex. ' + exampleQuote}
+                value={draft.quote}
+                set={(text) => set({ ...draft, quote: text })}
               />
+              {!draft.quote.trim() && (
+                <Label kind="label" color={c.muted}>
+                  Add a favorite line, or leave it empty to send the example.
+                </Label>
+              )}
               <Button
                 label="Remove quote"
                 onPress={() => {
                   attach(false);
-                  set({ ...note, quote: '' });
+                  set({ ...draft, quote: '' });
                 }}
               />
             </View>
@@ -135,21 +159,14 @@ export function Nudge({
             <Button
               label="Add quote"
               icon="add"
-              onPress={() => {
-                attach(true);
-                set({ ...note, quote: 'A small step still counts.' });
-              }}
+              onPress={() => attach(true)}
             />
           )}
-          <Photo image={note.image} set={(image) => set({ ...note, image })} />
+          <Photo image={draft.image} set={(image) => set({ ...draft, image })} />
           <Button
             primary
             label="Preview nudge"
-            disabled={!note.image && !note.message.trim() && !note.quote.trim()}
-            onPress={() => {
-              set({ ...note, message: note.message.trim(), quote: note.quote.trim() });
-              preview(true);
-            }}
+            onPress={() => preview(true)}
           />
         </>
       )}

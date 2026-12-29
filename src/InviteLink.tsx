@@ -5,7 +5,15 @@ import { radius, size, space as s, usePalette } from './theme';
 import { Button, Label } from './ui';
 
 // With a message, the whole message is what gets sent.
-export function InviteLink({ link, message }: { link: string; message?: string }) {
+export function InviteLink({
+  link,
+  message,
+  label = message ? 'Copy message' : 'Copy link',
+}: {
+  link: string;
+  message?: string;
+  label?: string;
+}) {
   const text = message ?? link;
   const [copied, setCopied] = useState(false);
   const c = usePalette(),
@@ -63,7 +71,7 @@ export function InviteLink({ link, message }: { link: string; message?: string }
           {canSend && <Button primary label="Send invite" onPress={send} />}
           <Button
             primary={!canSend}
-            label={copied ? 'Copied' : message ? 'Copy message' : 'Copy link'}
+            label={copied ? 'Copied' : label}
             onPress={copy}
           />
         </>

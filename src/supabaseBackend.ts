@@ -80,6 +80,15 @@ export function supabaseBackend(
       if (error && error.code !== 'P0001' && error.code !== '23505') throw error;
       return !error;
     },
+    recoveryCode: () => call('create_recovery_code'),
+    async recover(code) {
+      const { data, error } = await db.functions.invoke('recover', { body: { code } });
+      if (error?.context?.status === 404) return false;
+      if (error) throw error;
+      const { error: failed } = await db.auth.verifyOtp({ token_hash: data.token, type: 'magiclink' });
+      if (failed) throw failed;
+      return true;
+    },
     async inviter(token) {
       const { data, error } = await db.rpc('peek_invite', { token });
       if (error) throw error;
@@ -105,10 +114,10 @@ export function supabaseBackend(
       const who = await user();
       if (!who) throw new Error('Not signed in');
       // Row security decides what comes back: your own rows and what pals share.
-      const [goals, people, weeks, pals, social, notices, kept, known] = await Promise.all([
+      const [goals, people, weeks, pals, social, notices, kept, known, codes] = await Promise.all([
         db
           .from('goals')
-          .select('id, title, target, color, photo, owner, entries(week_start, text, met, next, photo, entry_reactions(person, kind)), goal_shares(pal)')
+          .select('id, title, target, color, photo, owner, entries(week_start, text, met, next, photo, entry_reactions(person, kind)), goal_shares(pal), ideas_open, goal_ideas(id, person, text, created_at, idea_votes(person))')
           .order('created_at'),
         db.from('profiles').select('id, username, avatar, cover').order('username'),
         db.from('active_weeks').select('week_start, was_shared, was_private').order('week_start', { ascending: false }),
@@ -117,12 +126,14 @@ export function supabaseBackend(
         call('my_notices') as Promise<(Omit<Notice, 'photo'> & { photo: string | null })[]>,
         db.from('photo_edits').select('edits'),
         call('my_people') as Promise<Pick<Home, 'requests' | 'asked' | 'blocked'>>,
+        db.from('recovery_codes').select('created_at'),
       ]);
       if (goals.error) throw goals.error;
       if (people.error) throw people.error;
       if (weeks.error) throw weeks.error;
       if (pals.error) throw pals.error;
       if (kept.error) throw kept.error;
+      if (codes.error) throw codes.error;
       const edits: PhotoEdits = kept.data[0]?.edits ?? {};
       const palIds = new Set(pals.data.map((p) => (p.a === who.id ? p.b : p.a)));
       const photo = await photoLinks([
@@ -148,6 +159,7 @@ export function supabaseBackend(
       ];
       return {
         ...known,
+        recovery: codes.data.length > 0,
         streaks: { shared: weeksOf(true), private: weeksOf(false) },
         weeks: weeks.data.map((w) => w.week_start),
         id: who.id,
@@ -180,6 +192,10 @@ export function supabaseBackend(
             }))
             .sort((a, b) => b.week.localeCompare(a.week)),
           sharedWith: g.owner === who.id ? g.goal_shares.map((share) => share.pal) : [],
+          ideasOpen: g.ideas_open,
+          ideas: [...g.goal_ideas]
+            .sort((a, b) => a.created_at.localeCompare(b.created_at))
+            .map(({ id, person, text, idea_votes }) => ({ id, person, text, votes: idea_votes.map((v) => v.person) })),
         })),
       };
     },
@@ -229,6 +245,26 @@ export function supabaseBackend(
       if (error) throw error;
       // The account is gone either way, so a failure here isn't worth reporting.
       await db.auth.signOut({ scope: 'local' });
+    },
+    async askForIdeas(goal, open) {
+      const { error } = await db.from('goals').update({ ideas_open: open }).eq('id', goal);
+      if (error) throw error;
+    },
+    async suggestIdea(goal, words) {
+      const { error } = await db.rpc('suggest_idea', { goal, words });
+      if (error && error.code !== 'P0002') throw error;
+      return !error;
+    },
+    backIdea: (idea, yes) => call('back_idea', { idea, yes }),
+    async removeIdea(idea) {
+      const { error } = await db.from('goal_ideas').delete().eq('id', idea);
+      if (error) throw error;
+    },
+    async coach(goal, messages) {
+      const { data, error } = await db.functions.invoke('coach', { body: { goal, messages } });
+      if (error?.context?.status === 429) return null;
+      if (error) throw error;
+      return data.text;
     },
     askPal: (other) => call('ask_pal', { other }),
     answerPal: (other, yes) => call('answer_pal_request', { other, yes }),

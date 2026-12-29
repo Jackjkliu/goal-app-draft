@@ -215,6 +215,7 @@ export function GoalsTab({
                 )}
               </Pressable>
               {latest && <Reactions home={home} goal={g} entry={latest} week={week} />}
+              {!g.mine && g.ideasOpen && <Button label="Suggest an idea" onPress={() => open(g.id)} />}
               {g.mine && (
                 <Button
                   label={latest?.week === week ? 'Edit check-in' : 'Check in'}
@@ -242,8 +243,10 @@ export function MeTab({
   settings,
   network,
   profile,
+  coach,
 }: Props & {
   profile: () => void;
+  coach?: () => void;
   list: boolean;
   change: () => void;
   check: (id: string) => void;
@@ -325,6 +328,7 @@ export function MeTab({
             );
           })}
         </View>
+        {coach && <Button label="Think through a new goal" onPress={coach} />}
         {!cards.length && <NoGoals home={home} week={week} add={add} />}
         {cards.map((g, i) => (
           <Card key={g.id} g={g} index={i} scroll={scroll} list={list} actions={actions} />

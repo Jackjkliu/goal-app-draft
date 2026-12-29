@@ -3,6 +3,8 @@ import { View } from 'react-native';
 import type { Backend, CheckInFields, GoalFields, Home, SharedGoal } from './backend';
 import { Artwork, Icon } from './Artwork';
 import { active, candidates } from './groupRules';
+import { Coach, coaching } from './Coach';
+import { Ideas } from './Ideas';
 import { PalPicker } from './PalPicker';
 import { Entries, Sharing, groupOf, type Audience as Watchers } from './SharedGoal';
 import type { Picture } from './data';
@@ -42,7 +44,7 @@ import {
 import { goals as colors, space as s, usePalette, usePreferences } from './theme';
 import { useAction } from './useAction';
 import { Button, Field, Label, Page, Pressable, ui } from './ui';
-import { mondayOf, streakRisk, targetFor } from './weeks';
+import { aimFor, mondayOf, streakRisk, targetFor } from './weeks';
 
 const seenKey = 'goal-app.seen.v1';
 const introKey = 'goal-app.intro.v1';
@@ -53,10 +55,10 @@ type Screen =
   | 'list' | 'new' | 'edit' | 'detail' | 'check' | 'deleteGoal'
   | 'invite' | 'settings' | 'deleteAccount' | 'profile' | 'notices'
   | 'nudge' | 'removePal' | 'group' | 'groupForm' | 'groupGoal' | 'groupSettings'
-  | 'person' | 'friends' | 'picker' | 'block' | 'report' | 'privacy';
+  | 'person' | 'friends' | 'picker' | 'block' | 'report' | 'privacy' | 'recovery' | 'coach';
 
 // Screens with unsaved words in them don't refresh underneath the person typing.
-const forms: Screen[] = ['new', 'edit', 'check', 'profile', 'nudge', 'groupForm', 'picker', 'report'];
+const forms: Screen[] = ['new', 'edit', 'check', 'profile', 'nudge', 'groupForm', 'picker', 'report', 'coach'];
 
 // Goals stored on the server, for people who have signed in.
 export function Together({
@@ -96,8 +98,12 @@ export function Together({
   const [palId, setPalId] = useState<string>();
   const pal = home?.pals.find((p) => p.id === palId);
   const [sent, setSent] = useState<string>();
+  // Shown once, right after it's made.
+  const [code, setCode] = useState<string>();
   const [personId, setPersonId] = useState<string>();
   const person = home?.people[personId ?? ''];
+  // The goal being talked through with the coach, if it exists yet.
+  const [topic, setTopic] = useState<string>();
   const [groupTab, setGroupTab] = useState('Feed');
   const { settings } = usePreferences();
   // Where Back goes from pages that open from several places.
@@ -190,6 +196,13 @@ export function Together({
     if (!home) return [];
     const mine = home.goals.filter((g) => g.mine);
     const list: Omit<Prompt, 'read'>[] = [];
+    if (!home.recovery)
+      list.push({
+        id: 'recovery',
+        text: 'Save your recovery code',
+        detail: 'It gets you back in if you lose this phone',
+        open: () => visit('recovery'),
+      });
     // From Friday, while there's still time to do something about it.
     const late = (new Date().getDay() + 6) % 7 > 3;
     if (settings.reminders && late && mine.length && !mine.some((g) => g.checkIns.some((e) => e.week === week)))
@@ -252,6 +265,24 @@ export function Together({
       await action();
       await refresh();
     });
+  // Changes the target wherever targetFor reads it from.
+  function setTarget(goal: SharedGoal, target: string) {
+    const { entry } = aimFor(goal, week);
+    if (entry)
+      return backend.checkIn(goal.id, {
+        week: entry.week,
+        text: entry.text,
+        met: entry.met,
+        next: target,
+        photo: entry.photo?.path ?? null,
+      });
+    const { title, color, photo } = goal;
+    return backend.editGoal(goal.id, { title, target, color, photo: photo?.path ?? null });
+  }
+  function talk(id?: string) {
+    setTopic(id);
+    visit('coach');
+  }
   // Uploads newly picked photos, saves, then clears the files that were replaced.
   // If saving fails, the new files are cleared instead.
   async function withPhotos(
@@ -361,10 +392,80 @@ export function Together({
             <Label color={c.muted}>
               {practicing
                 ? 'Practice mode, saved only in this browser tab.'
-                : 'Your account is kept in this browser. Clearing its website data removes your access.'}
+                : home?.recovery
+                  ? 'You’ve made a recovery code. It opens your account on any phone.'
+                  : 'Your account is only in this browser. Without a recovery code, clearing its website data or losing this phone means losing your account.'}
             </Label>
+            {!practicing && (
+              <Button label="Recovery code" icon="lock" primary={!home?.recovery} onPress={() => visit('recovery')} />
+            )}
             <Button label="Delete account" onPress={() => go('deleteAccount')} />
           </View>
+        </Page>
+      );
+    if (screen === 'coach') {
+      const about = home!.goals.find((g) => g.mine && g.id === topic);
+      return (
+        <Coach
+          title={about?.title}
+          aim={about ? aimFor(about, week).label : ''}
+          busy={busy}
+          back={leave}
+          send={(turns) => backend.coach(about?.id ?? null, turns)}
+          save={(text) => {
+            if (about) return void save(() => setTarget(about, text), 'detail');
+            setFirstTitle(text);
+            go('new');
+          }}
+        />
+      );
+    }
+    if (screen === 'recovery')
+      return (
+        <Page
+          title="Recovery code"
+          back={() => {
+            setCode(undefined);
+            leave();
+          }}
+        >
+          {code ? (
+            <>
+              <Label kind="title">Save this now</Label>
+              <Label>
+                You won’t be able to see it again. Keep it somewhere you can reach without this phone, such as a
+                password manager or a note that syncs.
+              </Label>
+              <InviteLink link={code} label="Copy code" />
+              <Label color={c.muted}>
+                To use it, open the app on another phone and tap “I have a recovery code”. Keep it private, because
+                anyone who has it can open your account.
+              </Label>
+            </>
+          ) : (
+            <>
+              <Label kind="title">Get back in from any phone</Label>
+              <Label>
+                If you switch phones or clear your browser, this code opens your account again, with your goals, pals
+                and streaks.
+              </Label>
+              {home!.recovery && (
+                <Label>You already made a code. Making a new one stops the old one from working.</Label>
+              )}
+              {notice}
+              <Button
+                primary
+                label={home!.recovery ? 'Make a new code' : 'Make my code'}
+                disabled={busy}
+                onPress={() =>
+                  run(async () => {
+                    setCode(await backend.recoveryCode());
+                    await refresh();
+                  })
+                }
+              />
+            </>
+          )}
         </Page>
       );
     if (screen === 'privacy')
@@ -380,6 +481,12 @@ export function Together({
               Everything is stored online so it can reach your friends. The person who runs this app can access
               it. Location details are removed from photos before they’re sent.
             </Label>
+            {coaching && (
+              <Label color={c.muted}>
+                If you use the goal coach, your messages and the goal you’re discussing are sent to Anthropic, the
+                company behind the AI, which may keep them for 30 days. This app doesn’t save those chats.
+              </Label>
+            )}
           </View>
           <Label kind="heading">Goal visibility</Label>
           <Label color={c.muted}>
@@ -670,6 +777,9 @@ export function Together({
                 onPress={() => go('check')}
               />
             )}
+            {coaching && !practicing && goal.mine && !audience(goal, home!).length && (
+              <Button label="Help me find a small step" onPress={() => talk(goal.id)} />
+            )}
           </View>
           {notice}
           {goal.mine && (
@@ -680,6 +790,20 @@ export function Together({
                   ? 'They’ll see this goal, its target and your check-ins from this week onward. Earlier weeks stay private.'
                   : 'Invite friends first. Once someone joins, you can share this goal with them.'}
               </Label>
+              {home!.pals.length > 1 && home!.pals.some((pal) => !goal.sharedWith.includes(pal.id)) && (
+                <Button
+                  primary
+                  disabled={busy}
+                  icon="people"
+                  label="Share with all pals"
+                  onPress={() =>
+                    act(async () => {
+                      for (const pal of home!.pals)
+                        if (!goal.sharedWith.includes(pal.id)) await backend.share(goal.id, pal.id, week);
+                    })
+                  }
+                />
+              )}
               {home!.pals.map((pal) => {
                 const shared = goal.sharedWith.includes(pal.id);
                 return (
@@ -718,6 +842,28 @@ export function Together({
                 );
               })}
             </View>
+          )}
+          {(!goal.mine || audience(goal, home!).length > 0) && (
+            <Ideas
+              key={'ideas ' + goal.id}
+              home={home!}
+              goal={goal}
+              busy={busy}
+              aim={aimFor(goal, week).label}
+              ask={(open) => act(() => backend.askForIdeas(goal.id, open))}
+              suggest={async (text) => {
+                let sent = false;
+                await run(async () => {
+                  sent = await backend.suggestIdea(goal.id, text);
+                  if (!sent) return setMessage('You can have three ideas on a goal at a time. Remove one to add another.');
+                  await refresh();
+                });
+                return sent;
+              }}
+              back={(idea, yes) => act(() => backend.backIdea(idea, yes))}
+              use={(text) => act(() => setTarget(goal, text))}
+              remove={(idea) => act(() => backend.removeIdea(idea))}
+            />
           )}
           <Entries key={goal.id} home={home!} goal={goal} week={week} />
           {goal.mine && <Button label="Delete goal" disabled={busy} onPress={() => go('deleteGoal')} />}
@@ -948,6 +1094,7 @@ export function Together({
             edit={(id) => begin(id, 'edit')}
             network={() => go('friends')}
             profile={() => go('profile')}
+            coach={coaching && !practicing ? () => talk() : undefined}
           />
         )}
         {tab === 'Network' && (

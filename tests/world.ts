@@ -5,7 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 export async function openWorld() {
   const db = new PGlite();
   await db.exec(`
-    create role anon; create role authenticated; create role supabase_auth_admin;
+    create role anon; create role authenticated; create role supabase_auth_admin; create role service_role;
     create schema auth; grant usage on schema auth to anon, authenticated;
     create table auth.users (id uuid primary key);
     create function auth.uid() returns uuid language sql stable
