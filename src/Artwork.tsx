@@ -16,6 +16,11 @@ const icons = {
   people: 'M15 21v-2a6 6 0 0 0-12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4q6 4 0 7m0 3q5 1 4 7',
   group:
     'M15.5 9a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M6 20.5a6 6 0 0 1 12 0M5.5 11.5a2.5 2.5 0 1 1 .5-5M1 18a5 5 0 0 1 3-3.6M18.5 11.5a2.5 2.5 0 1 0-.5-5M23 18a5 5 0 0 0-3-3.6',
+  like: 'M12 21C5 15.5 2.5 12 2.5 8.5a4.75 4.75 0 0 1 9.5-1 4.75 4.75 0 0 1 9.5 1C21.5 12 19 15.5 12 21Z',
+  // The creator's mark on an idea they like. A heart for now, until it gets its own icon.
+  liked: 'M12 21C5 15.5 2.5 12 2.5 8.5a4.75 4.75 0 0 1 9.5-1 4.75 4.75 0 0 1 9.5 1C21.5 12 19 15.5 12 21Z',
+  chat: 'M4 4h16v12h-9l-5 4v-4H4z',
+  send: 'M12 20V4m-7 7 7-7 7 7',
   back: 'M20 12H4m7-7-7 7 7 7',
   right: 'M9 5l7 7-7 7',
   check: 'M3 12l6 6L21 5',
@@ -39,7 +44,7 @@ export function Icon({ name, color, n = 22 }: { name: SymbolName; color: string;
         strokeWidth={name === 'flame' ? 1 : 1.75}
         strokeLinecap="round"
         strokeLinejoin="round"
-        fill={name === 'flame' ? color : 'none'}
+        fill={name === 'flame' || name === 'liked' ? color : 'none'}
         fillRule="evenodd"
       />
     </Svg>

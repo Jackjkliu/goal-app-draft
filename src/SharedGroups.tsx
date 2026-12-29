@@ -1,12 +1,15 @@
 import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import type { GroupFields, Home } from './backend';
 import { Artwork, Icon } from './Artwork';
 import {
   active,
   candidates,
+  firstWeek,
   isValidated,
   leaders,
+  mayEdit,
   responses,
   standings,
   type Group,
@@ -15,13 +18,17 @@ import type { Goal, PhotoSource } from './data';
 import { OnPhoto } from './Artwork';
 import { Backdrop, CardLook, useBackground } from './GoalLook';
 import { ReactionButton } from './Groups';
-import { cleanName, nameProblem } from './joinRules';
-import { Switcher } from './NetworkUI';
+import { GroupGoalList, type GroupGoalActions } from './GroupGoals';
+import { cleanName, groupMessage, nameProblem } from './joinRules';
+import { Switcher, NewTag } from './NetworkUI';
+import { InviteLink } from './InviteLink';
+import { DailyTag } from './DailyGoal';
+import { Toggle } from './Settings';
 import type { Reaction } from './rules';
 import { Face, Who } from './SharedPeople';
 import { cardColor, inkOn, isGoalColor, photo as shade, radius, space as s, usePalette } from './theme';
-import { Button, Field, Label, Page, Pressable, ui } from './ui';
-import { weekLabel, weeksAgo } from './weeks';
+import { Button, Field, Label, Page, Pressable, fadeIn, ui } from './ui';
+import { shiftWeek, weekLabel, weekRange, weeksAgo } from './weeks';
 
 type Base = { home: Home; week: string };
 const nameOf = (home: Home, id: string) => (id === home.id ? 'You' : (home.people[id]?.name ?? 'Someone'));
@@ -34,11 +41,32 @@ const summary = (group: Group, week: string) => {
 
 function Board({ home, week, group }: Base & { group: Group }) {
   const c = usePalette();
-  const all = standings(group, week);
+  const [total, setTotal] = useState(false);
+  // Counted back from now, so the board moves on when a new week starts.
+  const [ago, setAgo] = useState(0);
+  const oldest = weeksAgo(firstWeek(group, week), week);
+  const back = Math.min(ago, oldest);
+  const shown = shiftWeek(week, -back);
+  const all = standings(group, week, total ? undefined : shown);
   const max = Math.max(1, all[0]?.points ?? 1);
   const inks = [c.text, c.success, c.ember];
   return (
-    <View style={ui.tight}>
+    <View style={ui.block}>
+      <Switcher options={['By week', 'All time']} value={total ? 'All time' : 'By week'} select={(name) => setTotal(name === 'All time')} />
+      {!total && (
+        <View style={[ui.row, { justifyContent: 'space-between' }]}>
+          <Button compact icon="back" label="Earlier week" disabled={back >= oldest} onPress={() => setAgo(back + 1)} />
+          <View accessibilityLiveRegion="polite" style={{ alignItems: 'center' }}>
+            <Label>{back ? weekRange(shown) : 'This week'}</Label>
+            <Label kind="label" color={c.muted}>
+              {back ? weekLabel(shown, week) : weekRange(week)}
+            </Label>
+          </View>
+          <Button compact icon="right" label="Later week" disabled={!back} onPress={() => setAgo(back - 1)} />
+        </View>
+      )}
+      {/* The new key fades in each week. */}
+      <Animated.View key={total ? 'total' : shown} entering={fadeIn()} style={ui.tight}>
       <View style={ui.wrap}>
         {['Check-in', 'Target validated', 'Vote win'].map((label, i) => (
           <View key={label} style={ui.row}>
@@ -75,6 +103,16 @@ function Board({ home, week, group }: Base & { group: Group }) {
             </View>
         </View>
       ))}
+      <Label kind="label" color={c.muted}>
+        {total
+          ? 'Everything earned since the group started.'
+          : back
+            ? all[0]?.points
+              ? 'Final points for that week.'
+              : 'Nobody earned points that week.'
+            : 'Points start over every Monday. The vote’s winner gets their 5 points when the week ends.'}
+      </Label>
+      </Animated.View>
     </View>
   );
 }
@@ -121,10 +159,12 @@ function Faces({ home, group, ring }: { home: Home; group: Group; ring: string }
     </View>
   );
 }
-// Such as "You’re 2nd".
+// Where you are this week, such as "You’re 2nd".
 function place(group: Group, week: string, me: string) {
-  const row = standings(group, week).find((r) => r.id === me);
-  if (!row) return '';
+  const rows = standings(group, week, week);
+  const row = rows.find((r) => r.id === me);
+  // Nobody leads until someone has points this week.
+  if (!row || !rows[0].points) return '';
   const { rank } = row;
   const teen = rank % 100 > 10 && rank % 100 < 14;
   return 'You’re ' + rank + ((!teen && ['th', 'st', 'nd', 'rd'][rank % 10]) || 'th');
@@ -134,11 +174,14 @@ export function GroupList({
   home,
   week,
   busy,
+  unread,
   open,
   answer,
   create,
 }: Base & {
   busy: boolean;
+  // Whether a group has chat messages you haven't seen.
+  unread: (group: Group) => boolean;
   open: (id: string) => void;
   answer: (id: string, yes: boolean) => void;
   create: () => void;
@@ -178,7 +221,7 @@ export function GroupList({
         <Pressable
           key={g.id}
           accessibilityRole="button"
-          accessibilityLabel={'Open ' + g.name}
+          accessibilityLabel={'Open ' + g.name + (unread(g) ? ', new messages' : '')}
           onPress={() => open(g.id)}
         >
           <Banner group={g}>
@@ -190,6 +233,11 @@ export function GroupList({
                       {g.name}
                     </Label>
                   </View>
+                  {unread(g) && (
+                    <OnPhoto.Provider value={false}>
+                      <NewTag />
+                    </OnPhoto.Provider>
+                  )}
                   <Icon name="right" color={ink} />
                 </View>
                 {!!g.description && (
@@ -229,13 +277,15 @@ export function GroupForm({
   busy: boolean;
   notice: ReactNode;
   back: () => void;
-  save: (fields: Omit<GroupFields, 'photo'>, photo?: PhotoSource) => void;
+  save: (fields: Omit<GroupFields, 'photo'> & { membersEdit: boolean }, photo?: PhotoSource) => void;
 }) {
   const [text, setText] = useState(group?.name ?? '');
   const [description, setDescription] = useState(group?.description ?? '');
   const [color, setColor] = useState<Goal['color']>(group && isGoalColor(group.color) ? group.color : first);
   const background = useBackground(group?.photo, 'group', group?.fade);
   const [prize, setPrize] = useState(group?.prize ?? '');
+  const [membersEdit, setMembersEdit] = useState(true);
+  const c = usePalette();
   const name = cleanName(text);
   const problem = name ? nameProblem(name) : null;
   if (background.cropping) return background.cropping;
@@ -262,18 +312,29 @@ export function GroupForm({
         max={300}
       />
       <CardLook title={name} empty="Your group" color={color} setColor={setColor} background={background} />
+      {!group && (
+        <View style={ui.tight}>
+          <Toggle title="Members can edit the group" checked={membersEdit} toggle={() => setMembersEdit(!membersEdit)} />
+          <Label kind="label" color={c.muted}>
+            You’ll be the admin. {membersEdit ? 'Everyone in the group' : 'Only you'} can change its name,
+            description, prize, color and photo. You can switch this later in the group’s settings.
+          </Label>
+        </View>
+      )}
       {notice}
       <Button
         primary
         label={group ? 'Save group' : 'Create group'}
         disabled={busy || !name || !!problem}
-        onPress={() => save({ name, description: description.trim(), prize: prize.trim(), color, fade: background.fade }, background.photo)}
+        onPress={() => save({ name, description: description.trim(), prize: prize.trim(), color, fade: background.fade, membersEdit }, background.photo)}
       />
     </Page>
   );
 }
 
 export type GroupActions = {
+  goals: GroupGoalActions & { add: () => void };
+  chat: () => void;
   react: (owner: string, week: string, kind: Reaction | null) => void;
   vote: (person: string) => void;
   choose: () => void;
@@ -290,9 +351,13 @@ export function GroupPage({
   vote,
   choose,
   settings,
+  goals,
+  chat,
+  unread,
   tab,
   select,
 }: Base & GroupActions & {
+  unread: boolean;
   tab: string;
   select: (tab: string) => void; group: Group; busy: boolean; notice: ReactNode; back: () => void }) {
   const [archive, showArchive] = useState(false);
@@ -397,8 +462,15 @@ export function GroupPage({
           </>
         )}
       </Banner>
+      <Button
+        icon="chat"
+        primary={unread}
+        label={unread ? 'Group chat · New messages' : 'Group chat'}
+        onPress={chat}
+      />
       {tab === 'Feed' && (
         <>
+          <GroupGoalList home={home} group={group.id} {...goals} />
           <View style={[ui.panel, { backgroundColor: c.surface }]}>
             <Label color={c.muted} kind="label">
               Your goal in this group
@@ -409,7 +481,7 @@ export function GroupPage({
             <Button primary={!mine} label={mine ? 'Change goal' : 'Pick a goal'} onPress={choose} />
           </View>
           {people.length === 1 && (
-            <Label color={c.muted}>It’s just you so far. Add pals from the settings icon at the top.</Label>
+            <Label color={c.muted}>It’s just you so far. Tap the settings icon at the top to send a link or add pals.</Label>
           )}
           <View style={ui.block}>
             <View style={ui.tight}>
@@ -476,7 +548,7 @@ export function GroupPage({
             <Label color={c.muted} kind="label">
               Group prize
             </Label>
-            <Label>{group.prize || 'No prize yet. Anyone in the group can add one in settings.'}</Label>
+            <Label>{group.prize || 'No prize yet. ' + (mayEdit(group, home.id) ? 'You can add one in the group’s settings.' : 'The admin can add one.')}</Label>
           </View>
           <Label kind="label" color={c.muted}>
             10 points for a check-in, 20 for a validated target, 5 for winning the vote.
@@ -495,6 +567,10 @@ export function GroupSettings({
   notice,
   back,
   invite,
+  link,
+  makeLink,
+  endLinks,
+  letEdit,
   edit,
   leave,
 }: {
@@ -504,6 +580,11 @@ export function GroupSettings({
   notice: ReactNode;
   back: () => void;
   invite: (pal: string) => void;
+  // The link just made, if any.
+  link?: string;
+  makeLink: () => void;
+  endLinks: () => void;
+  letEdit: (yes: boolean) => void;
   edit: () => void;
   leave: () => void;
 }) {
@@ -518,7 +599,8 @@ export function GroupSettings({
         <Label>
           {inside.length === 1
             ? 'You’re the last member, so “' + group.name + '” and its points will be deleted for good.'
-            : 'You’ll drop off the leaderboard of “' + group.name + '”, and the group won’t see your goal anymore. Someone inside would need to invite you back.'}
+            : 'You’ll drop off the leaderboard of “' + group.name + '”, and the group won’t see your goal anymore. Someone inside would need to invite you back.' +
+              (group.admin === home.id ? ' Whoever has been here longest becomes the admin.' : '')}
         </Label>
         {notice}
         <Button primary label="Stay" disabled={busy} onPress={() => ask(false)} />
@@ -531,8 +613,26 @@ export function GroupSettings({
       <View style={ui.block}>
         <Label kind="heading">Members · {inside.length}</Label>
         {inside.map((id) => (
-          <Who key={id} home={home} id={id} />
+          <View key={id} style={ui.row}>
+            <Who home={home} id={id} />
+            {id === group.admin && <DailyTag text="Admin" />}
+          </View>
         ))}
+      </View>
+      <View style={ui.block}>
+        <Label kind="heading">Invite with a link</Label>
+        <Label color={c.muted}>
+          Send one link to a group chat. Anyone who taps it can join {group.name}, even if they’re new to the app.
+          It works for up to 50 people and expires in 7 days.
+        </Label>
+        {link ? (
+          <>
+            <InviteLink link={link} message={groupMessage(home.people[home.id]?.name ?? 'A friend', group.name, link)} />
+            <Button label="Turn off my links to this group" disabled={busy} onPress={endLinks} />
+          </>
+        ) : (
+          <Button primary={inside.length === 1} icon="people" label="Get a group link" disabled={busy} onPress={makeLink} />
+        )}
       </View>
       <View style={ui.block}>
         <Label kind="heading">Add pals</Label>
@@ -556,7 +656,20 @@ export function GroupSettings({
           );
         })}
       </View>
-      <Button label="Edit group details" icon="edit" onPress={edit} />
+      <View style={ui.tight}>
+        {group.admin === home.id && (
+          <Toggle
+            title="Members can edit the group"
+            checked={group.membersEdit}
+            toggle={() => !busy && letEdit(!group.membersEdit)}
+          />
+        )}
+        <Label kind="label" color={c.muted}>
+          {group.membersEdit ? 'Everyone here' : group.admin === home.id ? 'Only you' : 'Only the admin'} can change the
+          name, description, prize, color and photo.
+        </Label>
+        {mayEdit(group, home.id) && <Button label="Edit group details" icon="edit" onPress={edit} />}
+      </View>
       <Button label="Leave group" onPress={() => ask(true)} />
     </Page>
   );

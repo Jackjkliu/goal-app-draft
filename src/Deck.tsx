@@ -56,7 +56,13 @@ export function Card({
   index,
   scroll,
   actions,
+  still,
+  bare,
 }: {
+  // Outside the stack, where cards don't slide over each other.
+  still?: boolean;
+  // Without its button and arrow, on the goal's own page.
+  bare?: boolean;
   g: Goal;
   list: boolean;
   index: number;
@@ -72,14 +78,15 @@ export function Card({
     list || (c.isDark ? !!g.image || contrast(c.text, cardColor(g.color)) > 1.25 : ink === goalText);
   const current = g.entries.find((e) => e.week === 0);
   const inset = Math.min(index, 5) * 10 + 4;
-  const stack = !list && !reduced;
+  const stack = !list && !reduced && !still;
   const web = Platform.OS === 'web';
   const motion = useAnimatedStyle(() => {
     if (web || !stack || !top) return { transform: [{ translateY: 0 }] };
     return { transform: [{ translateY: Math.max(0, scroll.value - top + inset) }] };
   });
-  const done = g.daily ? g.daily.done : !!current;
-  const label = g.daily ? (done ? 'Done today' : 'I did it today') : current ? 'Edit check-in' : 'Check in';
+  const done = g.group ? g.group.done : g.daily ? g.daily.done : !!current;
+  const when = g.group && !g.group.daily ? 'this week' : 'today';
+  const label = g.group ? (done ? 'Done ' : 'I did it ') + when : g.daily ? (done ? 'Done today' : 'I did it today') : current ? 'Edit check-in' : 'Check in';
   return (
     <Animated.View
       onLayout={web ? undefined : (e) => setTop(e.nativeEvent.layout.y)}
@@ -98,8 +105,9 @@ export function Card({
       )}
       <OnPhoto.Provider value={!list && !!g.image && g.fade === false}>
         <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={g.title}
+          disabled={bare}
+          accessibilityRole={bare ? undefined : 'button'}
+          accessibilityLabel={bare ? undefined : g.title}
           onPress={() => actions.open(g)}
           style={{
             padding: list ? s.lg : s.xl,
@@ -126,8 +134,9 @@ export function Card({
             <View style={ui.fill}>
               <Visibility {...actions.audience(g)} ink={ink} />
             </View>
-            {g.daily && <DailyTag ink={ink} />}
-            <Icon name="right" n={18} color={ink} />
+            {g.group && <DailyTag ink={ink} text="Group" />}
+            {(g.daily || g.group?.daily) && <DailyTag ink={ink} />}
+            {!bare && <Icon name="right" n={18} color={ink} />}
           </View>
           <Label kind={list ? 'heading' : 'title'} color={ink} lines={list ? 2 : 3}>
             {g.title}
@@ -135,6 +144,11 @@ export function Card({
           {!!g.daily?.run && (
             <Label kind="label" color={ink}>
               {g.daily.run} {g.daily.run === 1 ? 'day' : 'days'} in a row
+            </Label>
+          )}
+          {g.group && (
+            <Label kind="label" color={ink}>
+              {g.group.status}
             </Label>
           )}
           {!!g.finish && (
@@ -145,7 +159,7 @@ export function Card({
           {!!g.target && (
             <View style={{ gap: s.xs }}>
               <Label kind="label" color={ink}>
-                {g.daily ? 'A good day means' : 'This week'}
+                {g.group ? 'It counts when you' : g.daily ? 'A good day means' : 'This week'}
               </Label>
               <Label color={ink} lines={2}>
                 {g.target}
@@ -154,10 +168,13 @@ export function Card({
           )}
         </Pressable>
       </OnPhoto.Provider>
+      {bare ? (
+        <View style={{ height: s.sm }} />
+      ) : (
       <View
         style={[ui.wrap, { paddingHorizontal: list ? s.lg : s.xl, paddingBottom: list ? s.lg : s.xl }]}
       >
-        {!g.target && !g.daily && <Button label="Set weekly target" onPress={() => actions.edit(g)} />}
+        {!g.target && !g.daily && !g.group && <Button label="Set weekly target" onPress={() => actions.edit(g)} />}
         <Button
           primary={solid}
           label={label}
@@ -165,6 +182,7 @@ export function Card({
           onPress={() => actions.check(g)}
         />
       </View>
+      )}
     </Animated.View>
   );
 }

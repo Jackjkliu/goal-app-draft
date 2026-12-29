@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { Platform, View } from 'react-native';
+import { useState, type ReactNode } from 'react';
+import { Platform, ScrollView, View } from 'react-native';
 import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 import type { Home, SharedGoal } from './backend';
 import { Artwork, Icon } from './Artwork';
@@ -7,11 +7,13 @@ import type { Goal } from './data';
 import { Card, type Actions, Visibility } from './Deck';
 import { DailyTag, ProudDay } from './DailyGoal';
 import { dayRun } from './days';
+import { groupCard, type GroupGoalActions } from './GroupGoals';
+import { groupRun } from './groupGoalRules';
 import { feed, isNewCheckIn, latestNews, type Seen } from './news';
-import { Bell, Switcher } from './NetworkUI';
+import { Bell, Switcher, NewTag } from './NetworkUI';
 import { Identity } from './ProfileEditor';
 import { Reactions, groupOf } from './SharedGoal';
-import { Face, Who } from './SharedPeople';
+import { Who, ZoomFace } from './SharedPeople';
 import { cardColor, isGoalColor, radius, space as s, usePalette } from './theme';
 import { Button, Label, Pressable, TabTitle, fadeIn, ui } from './ui';
 import { dayOf, finishText, streak, streakRisk, targetFor, weekLabel, weeksAgo } from './weeks';
@@ -174,21 +176,7 @@ export function GoalsTab({
                     )}
                   </View>
                 </Who>
-                {isNew && (
-                  <View
-                    style={{
-                      backgroundColor: c.text,
-                      borderRadius: radius.pill,
-                      paddingHorizontal: s.md,
-                      paddingVertical: s.xs,
-                      flexShrink: 0,
-                    }}
-                  >
-                    <Label kind="label" color={c.bg}>
-                      New
-                    </Label>
-                  </View>
-                )}
+                {isNew && <NewTag />}
               </View>
               <Pressable
                 accessibilityRole="button"
@@ -255,6 +243,71 @@ export function GoalsTab({
   );
 }
 
+// One line per daily goal, longest run first. Only one shows at a time, and swiping up or
+// down moves to the next.
+const line = 32;
+function DailyStreaks({ home, week }: { home: Home; week: string }) {
+  const c = usePalette();
+  const [at, setAt] = useState(0);
+  const today = dayOf(new Date());
+  const runs = [
+    ...home.goals
+      .filter((g) => g.mine && g.daily)
+      .map((g) => ({ id: g.id, title: g.title, run: dayRun((g.days ?? []).map((d) => d.day), today) })),
+    ...home.groupGoals.filter((g) => g.daily).map((g) => ({ id: g.id, title: g.title, run: groupRun(g, today, week) })),
+  ].sort((a, b) => b.run - a.run);
+  const shown = Math.min(at, runs.length - 1);
+  return (
+    <View style={[ui.row, { width: '100%' }]}>
+      <Icon name="flame" n={30} color={runs.length ? c.daily : c.muted} />
+      <View style={ui.fill}>
+        <Label kind="label" color={c.muted}>
+          Daily streak{runs.length > 1 ? ` · ${shown + 1} of ${runs.length}` : ''}
+        </Label>
+        {runs.length ? (
+          <ScrollView
+            testID="daily-streaks"
+            accessibilityLabel="Daily streaks"
+            nestedScrollEnabled
+            pagingEnabled
+            showsVerticalScrollIndicator={false}
+            scrollEventThrottle={32}
+            onScroll={(e) => setAt(Math.max(0, Math.round(e.nativeEvent.contentOffset.y / line)))}
+            style={{ height: line, flexGrow: 0 }}
+          >
+            {runs.map(({ id, title, run }) => (
+              <View key={id} style={[ui.row, { height: line }]}>
+                <Label kind="heading">
+                  {run} {run === 1 ? 'day' : 'days'}
+                </Label>
+                <View style={ui.fill}>
+                  <Label lines={1} color={c.muted}>
+                    {title}
+                  </Label>
+                </View>
+              </View>
+            ))}
+          </ScrollView>
+        ) : (
+          <View style={{ height: line, justifyContent: 'center' }}>
+            <Label color={c.muted}>No daily goals yet</Label>
+          </View>
+        )}
+      </View>
+      {runs.length > 1 && (
+        <View aria-hidden style={{ gap: 4 }}>
+          {runs.slice(0, 6).map(({ id }, i) => (
+            <View
+              key={id}
+              style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: c.text, opacity: i === Math.min(shown, 5) ? 1 : 0.3 }}
+            />
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
 export function MeTab({
   home,
   week,
@@ -269,7 +322,10 @@ export function MeTab({
   network,
   profile,
   coach,
+  together,
 }: Props & {
+  // For the goals you share with a whole group.
+  together: GroupGoalActions;
   profile: () => void;
   coach?: () => void;
   list: boolean;
@@ -285,9 +341,10 @@ export function MeTab({
     scroll.value = e.contentOffset.y;
   });
   const cards = home.goals.filter((g) => g.mine).map((g) => asCard(g, home, week));
+  const shared = home.groupGoals.map((g) => groupCard(g, home));
   const actions: Actions = {
-    open: (g) => open(g.id),
-    check: (g) => check(g.id),
+    open: (g) => (g.group ? together : { open }).open(g.id),
+    check: (g) => (g.group ? together : { check }).check(g.id),
     edit: (g) => edit(g.id),
     audience: ({ pals, groups }) => ({ pals, groups }),
   };
@@ -313,7 +370,7 @@ export function MeTab({
         <View style={ui.tight}>
           <Identity
             data={{ ...me, username, goals: cards, friends: home.pals }}
-            face={<Face person={me} n={76} />}
+            face={<ZoomFace person={me} n={76} />}
             word="pal"
             friends={network}
           />
@@ -321,7 +378,7 @@ export function MeTab({
             <View style={ui.fill}>
               <Button label="Edit profile" icon="edit" onPress={profile} />
             </View>
-            {!!cards.length && (
+            {cards.length + shared.length > 0 && (
               <Button
                 compact
                 label={list ? 'Show stack' : 'Show list'}
@@ -352,10 +409,11 @@ export function MeTab({
               </View>
             );
           })}
+          <DailyStreaks home={home} week={week} />
         </View>
         {coach && <Button label="Think through a new goal" onPress={coach} />}
         {!cards.length && <NoGoals home={home} week={week} add={add} />}
-        {cards.map((g, i) => (
+        {[...cards, ...shared].map((g, i) => (
           <Card key={g.id} g={g} index={i} scroll={scroll} list={list} actions={actions} />
         ))}
       </Animated.ScrollView>

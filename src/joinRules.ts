@@ -35,3 +35,5 @@ export const readInvite = (hash: string) => hash.replace(/^#/, '') || undefined;
 // What a friend receives. Change the wording here.
 export const inviteMessage = (from: string, link: string) =>
   from + ' invited you to be goal pals. Tap to join: ' + link;
+export const groupMessage = (from: string, group: string, link: string) =>
+  from + ' invited you all to join “' + group + '”, a goal group. Tap to join: ' + link;

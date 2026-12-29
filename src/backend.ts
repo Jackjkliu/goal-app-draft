@@ -1,5 +1,6 @@
 import type { GoalDay } from './days';
 import type { Group, GroupInvite } from './groupRules.ts';
+import type { GroupGoal, GroupGoalFields } from './groupGoalRules.ts';
 import type { Crop } from './crop.ts';
 import type { Reaction } from './rules.ts';
 import { mondayOf } from './weeks.ts';
@@ -53,8 +54,13 @@ export type SharedGoal = {
   days?: GoalDay[];
   // Whether the owner asked for ideas, and the ones so far, oldest first.
   ideasOpen?: boolean;
-  ideas?: { id: string; person: string; text: string; votes: string[] }[];
+  // Pals added later will see it too.
+  allPals?: boolean;
+  ideas?: { id: string; person: string; text: string; votes: string[]; liked: boolean }[];
 };
+// Who a link is from, and the group it opens if it's a group's link.
+export type Invite = { from: string; group: { id: string; name: string; members: number; full: boolean } | null };
+export type ChatMessage = { id: number; author: string; text: string; at: string };
 export type ChatTurn = { role: 'user' | 'assistant'; content: string };
 export type GoalFields = { title: string; target: string; color: string; photo?: string | null; finishBy?: string | null; daily?: boolean; fade?: boolean };
 // The photo is a saved file, or null for none.
@@ -79,6 +85,7 @@ export type Home = {
   edits: { avatar?: PhotoEdit & Photo; cover?: PhotoEdit & Photo };
   groups: Group[];
   groupInvites: GroupInvite[];
+  groupGoals: GroupGoal[];
   // Newest first.
   notices: Notice[];
 };
@@ -87,20 +94,27 @@ export type Home = {
 export type Backend = {
   // Null until this device has joined with an invite.
   me(): Promise<Me | null>;
-  // Who sent an invite, or null once it's full, expired or turned off, or for people you already know.
-  inviter(token: string): Promise<string | null>;
+  // What a link is for, or null once it's used up, expired or turned off, or when it would change nothing.
+  peek(token: string): Promise<Invite | null>;
   // Makes a new code and retires the old one. It can't be shown again later.
   recoveryCode(): Promise<string>;
   // Signs this device in to the account the code belongs to. False when there isn't one.
   recover(code: string): Promise<boolean>;
-  // Counts the use, saves the name and makes the pair pals, or does none of it.
-  join(token: string, username: string): Promise<boolean>;
+  // Counts the use, saves the name, and makes the pair pals or enters the group. Or does none of it.
+  join(token: string, username: string, week: string): Promise<boolean>;
   // For someone who already joined.
-  accept(token: string): Promise<boolean>;
+  accept(token: string, week: string): Promise<boolean>;
   // A link for a whole group: 50 people within 7 days.
   createInvite(): Promise<string>;
-  // Turns off every link you've sent. Pals who already joined stay.
-  endInvites(): Promise<void>;
+  // The same kind of link, but it opens one group.
+  createGroupLink(group: string): Promise<string>;
+  // Turns off every link you've sent, or only the ones for a group. People who already joined stay.
+  endInvites(group?: string): Promise<void>;
+  // Oldest first: the newest 50, or the 50 before a message.
+  groupChat(group: string, before?: number): Promise<ChatMessage[]>;
+  // False when too many were sent in the last minute.
+  sendToGroup(group: string, message: string): Promise<boolean>;
+  deleteMessage(id: number): Promise<void>;
   home(): Promise<Home>;
   // Resolves to the new goal's id.
   addGoal(fields: GoalFields): Promise<string>;
@@ -109,6 +123,8 @@ export type Backend = {
   checkIn(goal: string, entry: CheckInFields): Promise<void>;
   share(goal: string, pal: string, fromWeek: string): Promise<void>;
   unshare(goal: string, pal: string): Promise<void>;
+  // On shares with every pal, now and later. Off keeps the pals who already see it.
+  shareWithAll(goal: string, yes: boolean, week: string): Promise<void>;
   // Both are permanent. Deleting something already gone counts as done.
   deleteGoal(goal: string): Promise<void>;
   deleteAccount(): Promise<void>;
@@ -125,6 +141,8 @@ export type Backend = {
   // False when you already have three ideas on this goal.
   suggestIdea(goal: string, text: string): Promise<boolean>;
   backIdea(idea: string, yes: boolean): Promise<void>;
+  // For the goal's creator.
+  likeIdea(idea: string, yes: boolean): Promise<void>;
   removeIdea(idea: string): Promise<void>;
   // The coach's next reply, or null once today's messages are used up.
   coach(goal: string | null, turns: ChatTurn[]): Promise<string | null>;
@@ -146,11 +164,20 @@ export type Backend = {
   // Marks one as read, or all of them.
   readNotices(id?: Notice['id']): Promise<void>;
   clearNotices(newest: number, keepNudges: boolean): Promise<void>;
-  createGroup(fields: GroupFields, week: string): Promise<string>;
+  // The person who creates a group is its admin.
+  createGroup(fields: GroupFields & { membersEdit: boolean }, week: string): Promise<string>;
   editGroup(group: string, fields: GroupFields): Promise<void>;
+  // For the admin: whether everyone can edit the details.
+  letMembersEdit(group: string, yes: boolean): Promise<void>;
   inviteToGroup(group: string, pal: string): Promise<void>;
   answerGroup(group: string, yes: boolean, week: string): Promise<void>;
   leaveGroup(group: string): Promise<void>;
+  // A goal the whole group does. Resolves to its id.
+  addGroupGoal(group: string, daily: boolean, fields: GroupGoalFields): Promise<string>;
+  editGroupGoal(goal: string, fields: GroupGoalFields): Promise<void>;
+  deleteGroupGoal(goal: string): Promise<void>;
+  // A date, or the Monday for a weekly goal.
+  markGroupGoal(goal: string, day: string, yes: boolean): Promise<void>;
   setGroupGoal(group: string, goal: string | null, week: string): Promise<void>;
   react(group: string, owner: string, week: string, kind: Reaction | null): Promise<void>;
   vote(group: string, person: string, week: string): Promise<void>;
@@ -165,8 +192,8 @@ export function practiceBackend(box: Box): Backend {
   type State = { me?: Me; used?: boolean; goals?: SharedGoal[]; weeks?: string[] };
   const read = (): State => JSON.parse(box.getItem(key) ?? '{}');
   const write = (patch: State) => box.setItem(key, JSON.stringify({ ...read(), ...patch }));
-  const inviter = async (token: string) =>
-    token === practice.invite && !read().used ? practice.inviter : null;
+  const peek = async (token: string) =>
+    token === practice.invite && !read().used ? { from: practice.inviter, group: null } : null;
   function change(id: string, update: (goal: SharedGoal) => Partial<SharedGoal>) {
     const { goals = [] } = read();
     write({ goals: goals.map((g) => (g.id === id ? { ...g, ...update(g) } : g)) });
@@ -180,6 +207,7 @@ export function practiceBackend(box: Box): Backend {
     askForIdeas: needsServer,
     suggestIdea: needsServer,
     backIdea: needsServer,
+    likeIdea: needsServer,
     removeIdea: needsServer,
     coach: needsServer,
     recover: needsServer,
@@ -200,21 +228,31 @@ export function practiceBackend(box: Box): Backend {
     clearNotices: async () => {},
     createGroup: needsServer,
     editGroup: needsServer,
+    letMembersEdit: needsServer,
     inviteToGroup: needsServer,
     answerGroup: needsServer,
     leaveGroup: needsServer,
     setGroupGoal: needsServer,
     react: needsServer,
     vote: needsServer,
-    inviter,
+    shareWithAll: needsServer,
+    createGroupLink: needsServer,
+    addGroupGoal: needsServer,
+    editGroupGoal: needsServer,
+    deleteGroupGoal: needsServer,
+    markGroupGoal: needsServer,
+    groupChat: needsServer,
+    sendToGroup: needsServer,
+    deleteMessage: needsServer,
+    peek,
     me: async () => read().me ?? null,
     async join(token, username) {
-      if (!(await inviter(token))) return false;
+      if (!(await peek(token))) return false;
       write({ me: { username }, used: true });
       return true;
     },
     async accept(token) {
-      if (!(await inviter(token))) return false;
+      if (!(await peek(token))) return false;
       write({ used: true });
       return true;
     },
@@ -226,7 +264,7 @@ export function practiceBackend(box: Box): Backend {
       const alone = goals.filter((g) => !g.sharedWith.length).flatMap((g) => g.checkIns.map((e) => e.week));
       const gone = weeks.filter((w) => !shared.includes(w) && !alone.includes(w));
       const streaks = { shared, private: [...alone, ...gone] };
-      const rest = { recovery: true, requests: [], asked: [], blocked: [], streaks, edits: {}, weeks, id: 'me', groups: [], groupInvites: [], notices: [] };
+      const rest = { recovery: true, requests: [], asked: [], blocked: [], streaks, edits: {}, weeks, id: 'me', groups: [], groupInvites: [], groupGoals: [], notices: [] };
       const people: Home['people'] = { me: { name: me?.username ?? '' } };
       if (!used) return { ...rest, goals, pals: [], people };
       people.mira = { name: practice.inviter };

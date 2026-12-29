@@ -70,7 +70,7 @@ function ThemeButton() {
 }
 
 function FlameGrid({ labels }: { labels: typeof previewLabels }) {
-  const [kind, choose] = useState<'shared' | 'personal'>('shared');
+  const [kind, choose] = useState<'shared' | 'personal' | 'daily'>('shared');
   const c = usePalette(),
     { settings, update } = usePreferences();
   const name = labels[kind];
@@ -78,7 +78,7 @@ function FlameGrid({ labels }: { labels: typeof previewLabels }) {
   return (
     <View style={ui.tight}>
       <View style={[ui.row, { marginBottom: s.sm }]}>
-        {(['shared', 'personal'] as const).map((item) => {
+        {(['shared', 'personal', 'daily'] as const).map((item) => {
           const label = labels[item];
           return (
             <Pressable
@@ -193,7 +193,7 @@ export function Toggle({ title, checked, toggle }: { title: string; checked: boo
   );
 }
 
-const previewLabels = { shared: 'Public', personal: 'Private' };
+const previewLabels = { shared: 'Public', personal: 'Private', daily: 'Daily' };
 export function Look({ labels = previewLabels }: { labels?: typeof previewLabels }) {
   const c = usePalette(),
     { settings, update } = usePreferences();

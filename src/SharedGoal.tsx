@@ -116,7 +116,8 @@ export function Entries({ home, goal, week }: { home: Home; goal: SharedGoal; we
   );
 }
 
-export type Audience = { pals: string[]; groups: string[] };
+// All means every pal, including ones added later.
+export type Audience = { pals: string[]; groups: string[]; all?: boolean };
 // Who a new goal starts out shared with.
 export function Sharing({
   home,
@@ -130,8 +131,8 @@ export function Sharing({
   daily?: boolean;
 }) {
   const c = usePalette();
-  const alone = !value.pals.length && !value.groups.length;
-  const everyone = home.pals.length > 0 && home.pals.every((pal) => value.pals.includes(pal.id));
+  const everyone = !!value.all;
+  const alone = !everyone && !value.pals.length && !value.groups.length;
   const toggle = (list: string[], id: string) =>
     list.includes(id) ? list.filter((other) => other !== id) : [...list, id];
   return (
@@ -145,12 +146,14 @@ export function Sharing({
             label={everyone ? 'All pals' : 'Only me'}
             primary={alone || everyone}
             selected={alone || everyone}
-            onPress={() => set({ pals: alone ? home.pals.map((pal) => pal.id) : [], groups: [] })}
+            onPress={() => set({ all: alone, pals: alone ? home.pals.map((pal) => pal.id) : [], groups: [] })}
           />
         </Animated.View>
-        {home.pals.length > 0 && (alone || everyone) && (
+        {(alone || everyone) && (
           <Label kind="label" color={c.muted}>
-            {alone ? 'Tap to share with all pals instead.' : 'Tap to keep it to yourself instead.'}
+            {alone
+              ? 'Tap to share with all pals instead.'
+              : 'Pals you add later will see it too. Tap to keep it to yourself instead.'}
           </Label>
         )}
       </View>
@@ -167,7 +170,7 @@ export function Sharing({
                   selected={selected}
                   primary={selected}
                   icon={selected ? 'check' : undefined}
-                  onPress={() => set({ ...value, pals: toggle(value.pals, id) })}
+                  onPress={() => set({ ...value, all: false, pals: toggle(value.pals, id) })}
                 />
               );
             })}
@@ -198,7 +201,7 @@ export function Sharing({
           </View>
         );
       })}
-      {!home.pals.length && !home.groups.length && (
+      {!home.pals.length && !home.groups.length && !everyone && (
         <Label color={c.muted}>Once friends join, you can share it with them.</Label>
       )}
     </View>

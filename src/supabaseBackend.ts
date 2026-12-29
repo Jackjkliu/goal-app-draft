@@ -63,7 +63,7 @@ export function supabaseBackend(
       if (error) throw error;
       return data;
     },
-    async join(token, username) {
+    async join(token, username, week) {
       // A retry reuses the account an interrupted attempt already made.
       if (!(await user())) {
         // require_invite reads this before allowing a new account.
@@ -71,13 +71,13 @@ export function supabaseBackend(
         if (error?.status === 403) return false;
         if (error) throw error;
       }
-      let { error } = await db.rpc('join_with_invite', { token, name: username });
+      let { error } = await db.rpc('join_with_invite', { token, name: username, week });
       // This browser still held the sign-in of a deleted account, so start a new one.
       if (error?.code === '23503') {
         await db.auth.signOut({ scope: 'local' });
         const fresh = await db.auth.signInAnonymously({ options: { data: { invite: token } } });
         if (fresh.error) throw fresh.error;
-        ({ error } = await db.rpc('join_with_invite', { token, name: username }));
+        ({ error } = await db.rpc('join_with_invite', { token, name: username, week }));
       }
       // P0001 means the invite is used up. 23505 means this person already joined.
       if (error && error.code !== 'P0001' && error.code !== '23505') throw error;
@@ -92,13 +92,9 @@ export function supabaseBackend(
       if (failed) throw failed;
       return true;
     },
-    async inviter(token) {
-      const { data, error } = await db.rpc('peek_invite', { token });
-      if (error) throw error;
-      return data;
-    },
-    async accept(token) {
-      const { error } = await db.rpc('accept_invite', { token });
+    peek: (token) => call('peek_link', { token }),
+    async accept(token, week) {
+      const { error } = await db.rpc('accept_invite', { token, week });
       // P0001 is the function's own "no longer valid" answer.
       if (error && error.code !== 'P0001') throw error;
       return !error;
@@ -108,19 +104,37 @@ export function supabaseBackend(
       if (error) throw error;
       return data;
     },
-    async endInvites() {
+    addGroupGoal: (target, daily, { target: aim, finishBy, ...fields }) =>
+      call('create_group_goal', { target, daily, aim, finish_by: finishBy, ...fields }),
+    editGroupGoal: (goal, { target: aim, finishBy, ...fields }) =>
+      call('edit_group_goal', { goal, aim, finish_by: finishBy, ...fields }),
+    deleteGroupGoal: (goal) => call('delete_group_goal', { goal }),
+    markGroupGoal: (goal, day, yes) => call('mark_group_goal', { goal, day, yes }),
+    createGroupLink: (target) => call('create_group_link', { target }),
+    async endInvites(group) {
       // Row security limits this to your own. The filter is there because deletes need one.
-      const { error } = await db.from('invites').delete().not('inviter', 'is', null);
+      const gone = db.from('invites').delete();
+      const { error } = await (group ? gone.eq('group_id', group) : gone.not('inviter', 'is', null));
+      if (error) throw error;
+    },
+    groupChat: (target, before) => call('group_chat', { target, ...(before && { before }) }),
+    async sendToGroup(target, message) {
+      const { error } = await db.rpc('send_group_message', { target, message });
+      if (error && error.code !== 'P0002') throw error;
+      return !error;
+    },
+    async deleteMessage(id) {
+      const { error } = await db.from('group_messages').delete().eq('id', id);
       if (error) throw error;
     },
     async home() {
       const who = await user();
       if (!who) throw new Error('Not signed in');
       // Row security decides what comes back: your own rows and what pals share.
-      const [goals, people, weeks, pals, social, notices, kept, known, codes] = await Promise.all([
+      const [goals, people, weeks, pals, social, notices, kept, known, codes, together] = await Promise.all([
         db
           .from('goals')
-          .select('id, title, target, color, photo, owner, entries(week_start, text, met, next, photo, entry_reactions(person, kind)), goal_shares(pal), finish_by, photo_fade, daily, goal_days(day, note, shared, run), ideas_open, goal_ideas(id, person, text, created_at, idea_votes(person))')
+          .select('id, title, target, color, photo, owner, entries(week_start, text, met, next, photo, entry_reactions(person, kind)), goal_shares(pal), finish_by, photo_fade, daily, goal_days(day, note, shared, run), ideas_open, all_pals, goal_ideas(id, person, text, liked, created_at, idea_votes(person))')
           .order('created_at'),
         db.from('profiles').select('id, username, avatar, cover').order('username'),
         db.from('active_weeks').select('week_start, was_shared, was_private').order('week_start', { ascending: false }),
@@ -133,6 +147,7 @@ export function supabaseBackend(
         db.from('photo_edits').select('edits'),
         call('my_people') as Promise<Pick<Home, 'requests' | 'asked' | 'blocked'>>,
         db.from('recovery_codes').select('created_at'),
+        call('my_group_goals') as Promise<Saved<Home['groupGoals'][number]>[]>,
       ]);
       if (goals.error) throw goals.error;
       if (people.error) throw people.error;
@@ -146,7 +161,7 @@ export function supabaseBackend(
         ...goals.data.flatMap((g) => [g.photo, ...g.entries.map((e) => e.photo)]),
         ...people.data.flatMap((p) => [p.avatar, p.cover]),
         ...notices.map((n) => n.photo),
-        ...[...social.groups, ...social.invites].map((g) => g.photo),
+        ...[...social.groups, ...social.invites, ...together].map((g) => g.photo),
         edits.avatar?.path ?? null,
         edits.cover?.path ?? null,
       ]);
@@ -176,6 +191,7 @@ export function supabaseBackend(
         edits: { avatar: full(edits.avatar), cover: full(edits.cover) },
         groups: social.groups.map((g) => ({ ...g, photo: photo(g.photo) })),
         groupInvites: social.invites.map((g) => ({ ...g, photo: photo(g.photo) })),
+        groupGoals: together.map((g) => ({ ...g, photo: photo(g.photo) })),
         notices: notices.map((n) => ({ ...n, photo: photo(n.photo) })),
         pals: people.data.filter((p) => palIds.has(p.id)).map((p) => ({ id: p.id, name: p.username })),
         goals: goals.data.map((g) => ({
@@ -204,9 +220,10 @@ export function supabaseBackend(
           daily: g.daily,
           days: [...g.goal_days].sort((a, b) => b.day.localeCompare(a.day)),
           ideasOpen: g.ideas_open,
+          allPals: g.all_pals,
           ideas: [...g.goal_ideas]
             .sort((a, b) => a.created_at.localeCompare(b.created_at))
-            .map(({ id, person, text, idea_votes }) => ({ id, person, text, votes: idea_votes.map((v) => v.person) })),
+            .map(({ id, person, text, liked, idea_votes }) => ({ id, person, text, liked, votes: idea_votes.map((v) => v.person) })),
         })),
       };
     },
@@ -232,6 +249,7 @@ export function supabaseBackend(
       const { error } = await db.from('goal_shares').insert({ goal_id: goal, pal, from_week: fromWeek });
       if (error && error.code !== '23505') throw error;
     },
+    shareWithAll: (goal, yes, week) => call('share_with_all', { goal, yes, week }),
     async unshare(goal, pal) {
       const { error } = await db.from('goal_shares').delete().eq('goal_id', goal).eq('pal', pal);
       if (error) throw error;
@@ -267,6 +285,7 @@ export function supabaseBackend(
       if (error && error.code !== 'P0002') throw error;
       return !error;
     },
+    likeIdea: (idea, yes) => call('like_idea', { idea, yes }),
     backIdea: (idea, yes) => call('back_idea', { idea, yes }),
     async removeIdea(idea) {
       const { error } = await db.from('goal_ideas').delete().eq('id', idea);
@@ -330,7 +349,9 @@ export function supabaseBackend(
       if (error) throw error;
     },
     clearNotices: (newest, keep_nudges) => call('clear_notices', { newest, keep_nudges }),
-    createGroup: (fields, week) => call('create_group', { ...fields, week }),
+    createGroup: ({ membersEdit, ...fields }, week) =>
+      call('create_group', { ...fields, members_edit: membersEdit, week }),
+    letMembersEdit: (target, yes) => call('let_members_edit', { target, yes }),
     editGroup: (target, { photo, ...fields }) => call('edit_group', { target, ...fields, photo: photo ?? '' }),
     inviteToGroup: (target, pal) => call('invite_to_group', { target, pal }),
     answerGroup: (target, yes, week) => call('answer_group_invite', { target, yes, week }),

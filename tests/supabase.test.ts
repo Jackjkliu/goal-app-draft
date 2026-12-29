@@ -61,16 +61,16 @@ test('joining makes an account with the invite, without an email', async () => {
     'GET /rest/v1/profiles': { body: [{ username: 'June' }] },
   });
   assert.equal(await backend.me(), null);
-  assert.equal(await backend.join('secret', 'June'), true);
+  assert.equal(await backend.join('secret', 'June', '2026-12-28'), true);
   assert.deepEqual(sent[0].body.data, { invite: 'secret' });
   assert.equal(sent[0].body.email, undefined);
-  assert.deepEqual(sent[1].body, { token: 'secret', name: 'June' });
+  assert.deepEqual(sent[1].body, { token: 'secret', name: 'June', week: '2026-12-28' });
   assert.deepEqual(await backend.me(), { username: 'June' });
 });
 
 test('a used invite is an answer, and other failures are errors', async () => {
   const reply = (status: number, code: string) =>
-    setup({ [signup]: { status, body: { code, message: code } } }).backend.join('x', 'June');
+    setup({ [signup]: { status, body: { code, message: code } } }).backend.join('x', 'June', '2026-12-28');
   assert.equal(await reply(403, 'hook'), false);
   await assert.rejects(reply(422, 'anonymous_provider_disabled'));
   await assert.rejects(reply(429, 'over_request_rate_limit'));
@@ -79,27 +79,27 @@ test('a used invite is an answer, and other failures are errors', async () => {
     [signup]: { body: session },
     [joining]: { status: 400, body: { code: 'P0001', message: 'no longer valid' } },
   });
-  assert.equal(await raced.backend.join('x', 'June'), false);
+  assert.equal(await raced.backend.join('x', 'June', '2026-12-28'), false);
 });
 
 test('trying again after a dropped connection reuses the same account', async () => {
   const replies: Record<string, Reply> = { [signup]: { body: session }, [joining]: { status: 500 } };
   const { backend, sent } = setup(replies);
-  await assert.rejects(backend.join('x', 'June'));
+  await assert.rejects(backend.join('x', 'June', '2026-12-28'));
   replies[joining] = { status: 204 };
-  assert.equal(await backend.join('x', 'June'), true);
+  assert.equal(await backend.join('x', 'June', '2026-12-28'), true);
   assert.equal(sent.filter((r) => r.path === '/auth/v1/signup').length, 1);
 });
 
 test('invites report who sent them and whether they still work', async () => {
   const { backend } = setup({
-    '/rest/v1/rpc/peek_invite': { body: 'Mira' },
+    '/rest/v1/rpc/peek_link': { body: { from: 'Mira', group: null } },
     '/rest/v1/rpc/create_invite': { body: 'token' },
     '/rest/v1/rpc/accept_invite': { status: 400, body: { code: 'P0001', message: 'no longer valid' } },
   });
-  assert.equal(await backend.inviter('x'), 'Mira');
+  assert.equal((await backend.peek('x'))?.from, 'Mira');
   assert.equal(await backend.createInvite(), 'token');
-  assert.equal(await backend.accept('x'), false);
+  assert.equal(await backend.accept('x', '2026-12-28'), false);
 });
 
 test('turning off links sends a filtered delete', async () => {
@@ -118,6 +118,7 @@ test('home separates your goals from the ones pals share', async () => {
     'GET /rest/v1/profiles': { body: [{ id, username: 'June' }, { id: mira, username: 'Mira' }, { id: 'c', username: 'Group only' }] },
     'GET /rest/v1/pals': { body: [{ a: id, b: mira }] },
     '/rest/v1/rpc/my_groups': { body: { groups: [], invites: [] } },
+    '/rest/v1/rpc/my_group_goals': { body: [] },
     '/rest/v1/rpc/my_notices': { body: [] },
     'GET /rest/v1/photo_edits': { body: [] },
     'GET /rest/v1/recovery_codes': { body: [] },
@@ -143,7 +144,7 @@ test('home separates your goals from the ones pals share', async () => {
     },
   });
   await assert.rejects(backend.home());
-  await backend.join('x', 'June');
+  await backend.join('x', 'June', '2026-12-28');
   const { goals, pals, people } = await backend.home();
   // Someone from a group isn't a pal.
   assert.deepEqual(Object.values(people).map((p) => p.name), ['June', 'Mira', 'Group only']);
@@ -181,7 +182,7 @@ test('a browser left with a deleted account can join again', async () => {
     },
   };
   const { backend, sent } = setup(replies);
-  assert.equal(await backend.join('fresh', 'June'), true);
+  assert.equal(await backend.join('fresh', 'June', '2026-12-28'), true);
   assert.equal(sent.filter((r) => r.path === '/auth/v1/signup').length, 2);
 });
 
@@ -193,7 +194,7 @@ test('deleting an account also forgets it in this browser', async () => {
     '/rest/v1/rpc/delete_account': { status: 204 },
     '/auth/v1/logout': { status: 403, body: { code: 'user_not_found', message: 'gone' } },
   });
-  await backend.join('x', 'June');
+  await backend.join('x', 'June', '2026-12-28');
   await backend.deleteAccount();
   assert.equal(await backend.me(), null);
 });
@@ -204,7 +205,7 @@ test('a failed deletion is reported and changes nothing here', async () => {
     [joining]: { status: 204 },
     'GET /rest/v1/profiles': { body: [{ username: 'June' }] },
   });
-  await backend.join('x', 'June');
+  await backend.join('x', 'June', '2026-12-28');
   await assert.rejects(backend.deleteAccount());
   await assert.rejects(backend.deleteGoal('a'));
   assert.deepEqual(await backend.me(), { username: 'June' });

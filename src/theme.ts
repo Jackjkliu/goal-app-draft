@@ -89,6 +89,7 @@ export type Preferences = {
   mode: 'System' | 'Light' | 'Dark';
   shared: Flame;
   personal: Flame;
+  daily: Flame;
   reminders: boolean;
   nudges: boolean;
   votes: boolean;
@@ -97,6 +98,7 @@ export const defaults: Preferences = {
   mode: 'System',
   shared: 'ember',
   personal: 'aurora',
+  daily: 'gold',
   reminders: true,
   nudges: true,
   votes: false,
@@ -112,5 +114,5 @@ export function usePalette() {
   const { settings } = usePreferences();
   const isDark = settings.mode === 'System' ? system === 'dark' : settings.mode === 'Dark';
   const base = isDark ? dark : light;
-  return { ...base, isDark, shared: base[settings.shared], personal: base[settings.personal] };
+  return { ...base, isDark, shared: base[settings.shared], personal: base[settings.personal], daily: base[settings.daily] };
 }

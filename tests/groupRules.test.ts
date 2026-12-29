@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { candidates, isValidated, leaders, nearby, standings, type Group } from '../src/groupRules.ts';
+import { candidates, firstWeek, isValidated, leaders, nearby, standings, type Group } from '../src/groupRules.ts';
+import { shiftWeek, weekRange } from '../src/weeks.ts';
 
 const last = '2026-12-21', now = '2026-12-28';
 const member = (id: string, joined = last, left: string | null = null) => ({ id, goal: null, joined, left });
 const mark = (person: string, week: string, met = true) => ({ person, week, met, goal: null });
 const up = (owner: string, week: string, person: string) => ({ owner, week, person, kind: 'upvote' as const });
 const base: Group = {
-  id: 'g', name: 'Small Steps', description: '', color: 'moss', prize: '', members: ['a', 'b', 'c'].map((id) => member(id)),
+  id: 'g', name: 'Small Steps', description: '', color: 'moss', prize: '', admin: null, membersEdit: true, members: ['a', 'b', 'c'].map((id) => member(id)),
   marks: [], reactions: [], votes: [], myVotes: [], invited: [],
 };
 const points = (group: Group) => Object.fromEntries(standings(group, now).map((r) => [r.id, r.points]));
@@ -60,4 +61,24 @@ test('equal points share a rank, and the card shows only your neighbours', () =>
   const rows = standings(group, now);
   assert.deepEqual(rows.map((r) => [r.id, r.rank]), [['b', 1], ['c', 1], ['a', 3], ['d', 3]]);
   assert.deepEqual(nearby(rows, 'd').map((r) => r.id), ['a', 'd']);
+});
+
+test('each week has its own board, and all time adds them up', () => {
+  const group: Group = {
+    ...base,
+    members: [member('a'), member('b'), member('c', now)],
+    marks: [mark('a', last), mark('b', now), mark('a', now)],
+    reactions: [up('a', last, 'b')],
+  };
+  const board = (week?: string) => standings(group, now, week).map((r) => [r.id, r.points, r.rank]);
+  // c joined later, so isn't on last week's board.
+  assert.deepEqual(board(last), [['a', 30, 1], ['b', 0, 2]]);
+  assert.deepEqual(board(now), [['a', 10, 1], ['b', 10, 1], ['c', 0, 3]]);
+  assert.deepEqual(board(), [['a', 40, 1], ['b', 10, 2], ['c', 0, 3]]);
+  // A new week starts at zero without losing anything.
+  assert.deepEqual(standings(group, '2027-01-04', '2027-01-04').map((r) => r.points), [0, 0, 0]);
+  assert.equal(standings(group, '2027-01-04')[0].points, 40);
+  assert.equal(firstWeek(group, now), last);
+  assert.equal(weekRange(now), 'Dec 28 – Jan 3');
+  assert.equal(shiftWeek(now, -1), last);
 });

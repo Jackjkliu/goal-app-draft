@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 import type { Home, SharedGoal } from './backend';
+import { Icon } from './Artwork';
 import { Toggle } from './Settings';
 import { usePalette } from './theme';
 import { Button, Field, Label, ui } from './ui';
@@ -13,6 +14,7 @@ export function Ideas({
   aim,
   ask,
   suggest,
+  like,
   back,
   use,
   remove,
@@ -25,6 +27,8 @@ export function Ideas({
   ask: (open: boolean) => void;
   // Resolves to false when the idea wasn't sent, to keep what was typed.
   suggest: (text: string) => Promise<boolean>;
+  // The creator's own mark, for an idea on their goal.
+  like: (idea: string, yes: boolean) => void;
   back: (idea: string, yes: boolean) => void;
   use: (text: string) => void;
   remove: (idea: string) => void;
@@ -61,8 +65,23 @@ export function Ideas({
               {count ? ' · ' + count + (count === 1 ? ' person likes this' : ' people like this') : ''}
             </Label>
             <Label>{idea.text}</Label>
+            {idea.liked && !goal.mine && (
+              <View style={ui.row}>
+                <Icon name="liked" color={c.shared} n={18} />
+                <Label kind="label">{goal.owner} likes this idea</Label>
+              </View>
+            )}
             <View style={ui.wrap}>
               {goal.mine && <Button label={'Use as ' + aim} disabled={busy} onPress={() => use(idea.text)} />}
+              {goal.mine && (
+                <Button
+                  label={idea.liked ? 'Liked' : 'Like idea'}
+                  icon={idea.liked ? 'liked' : 'like'}
+                  selected={idea.liked}
+                  disabled={busy}
+                  onPress={() => like(idea.id, !idea.liked)}
+                />
+              )}
               {!goal.mine && !mine && (
                 <Button
                   label={backed ? 'You like this' : 'Good idea'}

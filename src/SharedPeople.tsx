@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { Modal, Platform, View, useWindowDimensions, type ViewStyle } from 'react-native';
+import Animated, { ZoomIn } from 'react-native-reanimated';
 import type { Home, Notice, Person, Photo, PhotoEdit, SharedGoal } from './backend';
 import { Artwork, Icon } from './Artwork';
 import { bannerRatio, type Crop } from './crop';
@@ -8,7 +9,7 @@ import { cleanName, nameProblem } from './joinRules';
 import { PhotoCrop, type Selection } from './PhotoCrop';
 import { Identity } from './ProfileEditor';
 import type { Reaction } from './rules';
-import { faceColor, goals, goalText, radius, usePalette } from './theme';
+import { faceColor, goals, goalText, photo as shade, radius, usePalette } from './theme';
 import { Button, Field, Label, Page, Pressable, ui } from './ui';
 
 // What tapping a person or a reaction does, wherever they appear.
@@ -69,11 +70,48 @@ export function Face({ person, n = 44 }: { person: Person; n?: number }) {
       {person.avatar?.uri ? (
         <Artwork picture={person.avatar} />
       ) : (
-        <Label kind={n > 60 ? 'title' : n < 30 ? 'label' : 'heading'} color={goalText}>
-          {letters[0]?.toUpperCase()}
-        </Label>
+        <View style={n > 120 && { transform: [{ scale: n / 90 }] }}>
+          <Label kind={n > 60 ? 'title' : n < 30 ? 'label' : 'heading'} color={goalText}>
+            {letters[0]?.toUpperCase()}
+          </Label>
+        </View>
       )}
     </View>
+  );
+}
+
+// On a profile, pressing and holding the picture shows it large.
+export function ZoomFace({ person, n }: { person: Person; n: number }) {
+  const [open, setOpen] = useState(false);
+  const { width } = useWindowDimensions();
+  // Safari would offer to save the image or select text instead.
+  const hold = Platform.OS === 'web' ? ({ WebkitTouchCallout: 'none', userSelect: 'none' } as unknown as ViewStyle) : undefined;
+  return (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={person.name + '’s picture. Press and hold to enlarge'}
+        delayLongPress={300}
+        onLongPress={() => setOpen(true)}
+        style={[{ borderRadius: radius.pill }, hold]}
+      >
+        <Face person={person} n={n} />
+      </Pressable>
+      {open && (
+        <Modal transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close picture"
+            onPress={() => setOpen(false)}
+            style={[ui.fill, { backgroundColor: shade.veil, alignItems: 'center', justifyContent: 'center' }, hold]}
+          >
+            <Animated.View entering={ZoomIn.duration(210).withInitialValues({ transform: [{ scale: 0.4 }] })}>
+              <Face person={person} n={Math.min(320, width * 0.8)} />
+            </Animated.View>
+          </Pressable>
+        </Modal>
+      )}
+    </>
   );
 }
 
@@ -267,6 +305,45 @@ export function Notices({
   );
 }
 
+// One nudge you were sent, opened from its notification.
+export function NudgeNote({
+  home,
+  nudge,
+  back,
+  reply,
+}: {
+  home: Home;
+  nudge: Notice;
+  back: () => void;
+  // Missing when you aren't pals anymore.
+  reply?: () => void;
+}) {
+  const c = usePalette();
+  const name = home.people[nudge.actor]?.name ?? nudge.name;
+  return (
+    <Page title="Nudge" back={back}>
+      <Who home={home} id={nudge.actor} n={48}>
+        <View style={ui.fill}>
+          <Label kind="heading">{name}</Label>
+          <Label kind="label" color={c.muted}>
+            {when(nudge.at)}
+          </Label>
+        </View>
+      </Who>
+      <View style={[ui.panel, { backgroundColor: c.surface }]}>
+        {nudge.photo?.uri && (
+          <View style={ui.picture}>
+            <Artwork picture={nudge.photo} />
+          </View>
+        )}
+        {!!nudge.message && <Label kind="title">{nudge.message}</Label>}
+        {!!nudge.quote && <Label kind="heading">“{nudge.quote}”</Label>}
+      </View>
+      {reply && <Button primary label="Nudge back" onPress={reply} />}
+    </Page>
+  );
+}
+
 // Someone you can see: a pal, or a person in one of your groups.
 export function Profile({
   home,
@@ -317,7 +394,7 @@ export function Profile({
               marginTop: person.cover?.uri ? -48 : 0,
             }}
           >
-            <Face person={person} n={96} />
+            <ZoomFace person={person} n={96} />
           </View>
           <Label kind="title">{person.name}</Label>
           {groups.map((g) => (

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import type { Backend, CheckInFields, GoalFields, Home, SharedGoal, Notice } from './backend';
 import { Artwork, Icon } from './Artwork';
-import { active, candidates } from './groupRules';
+import { active, candidates, type Group } from './groupRules';
 import { Coach, coaching } from './Coach';
 import { Ideas } from './Ideas';
 import { PalPicker } from './PalPicker';
@@ -12,6 +13,9 @@ import type { PhotoSource, Picture } from './data';
 import { practicing } from './connect';
 import { FirstGoal } from './FirstGoal';
 import { Photo } from './Forms';
+import { GroupChat } from './GroupChat';
+import { GroupGoalPage } from './GroupGoals';
+import { didIt, mayChange, periodOf } from './groupGoalRules';
 import { DailyPanel, DailyTag } from './DailyGoal';
 import { CardLook, FinishBy, useBackground } from './GoalLook';
 import { InviteLink } from './InviteLink';
@@ -21,7 +25,7 @@ import { updateSeen, type Seen } from './news';
 import { Social, Switcher } from './NetworkUI';
 import { Nudge } from './Nudge';
 import { toJpeg } from './photos';
-import { Look, NoticeToggles } from './Settings';
+import { Look, NoticeToggles, Toggle } from './Settings';
 import { GroupForm, GroupGoal, GroupList, GroupPage, GroupSettings } from './SharedGroups';
 import {
   Face,
@@ -31,8 +35,7 @@ import {
   ProfileForm,
   ReportForm,
   type Prompt,
-  type Shot as ProfileShot,
-} from './SharedPeople';
+  type Shot as ProfileShot, NudgeNote } from './SharedPeople';
 import {
   Audience,
   FriendList,
@@ -47,29 +50,32 @@ import {
 } from './SharedTabs';
 import { cardColor, firstColor, space as s, usePalette, usePreferences, type GoalColor } from './theme';
 import { useAction } from './useAction';
-import { Button, Field, Label, Page, Pressable, ui } from './ui';
+import { Button, Field, Label, Page, Pressable, ui, fadeIn } from './ui';
 import { aimFor, dayOf, finishText, mondayOf, streakRisk, targetFor } from './weeks';
 
 const seenKey = 'goal-app.seen.v1';
 const introKey = 'goal-app.intro.v1';
 const promptKey = 'goal-app.prompts.v1';
 const clearedKey = 'goal-app.cleared.v1';
+const chatKey = 'goal-app.chat.v1';
 const box = () => (practicing ? sessionStorage : localStorage);
 
 type Screen =
   | 'list' | 'new' | 'edit' | 'detail' | 'check' | 'deleteGoal'
   | 'invite' | 'settings' | 'deleteAccount' | 'profile' | 'notices' | 'clearNotices'
   | 'nudge' | 'removePal' | 'group' | 'groupForm' | 'groupGoal' | 'groupSettings'
-  | 'person' | 'friends' | 'picker' | 'block' | 'report' | 'privacy' | 'recovery' | 'coach';
+  | 'person' | 'friends' | 'picker' | 'block' | 'report' | 'privacy' | 'recovery' | 'coach' | 'chat' | 'nudgeNote'
+  | 'groupGoalPage' | 'groupGoalForm';
 
 // Screens with unsaved words in them don't refresh underneath the person typing.
-const forms: Screen[] = ['new', 'edit', 'check', 'profile', 'nudge', 'groupForm', 'picker', 'report', 'coach'];
+const forms: Screen[] = ['new', 'edit', 'check', 'profile', 'nudge', 'groupForm', 'picker', 'report', 'coach', 'groupGoalForm'];
 
 // Goals stored on the server, for people who have signed in.
 export function Together({
   backend,
   username,
   joined,
+  landing,
   note,
   deleted,
   renamed,
@@ -77,6 +83,8 @@ export function Together({
   backend: Backend;
   username: string;
   joined?: string;
+  // The group whose link was just used, to open first.
+  landing?: string;
   // Something the joining screens still need to say.
   note?: string;
   deleted: () => void;
@@ -85,8 +93,8 @@ export function Together({
   const c = usePalette();
   const { run, busy, message, setMessage } = useAction();
   const [home, setHome] = useState<Home>();
-  const [screen, show] = useState<Screen>('list');
-  const [tab, setTab] = useState<Tab>('Goals');
+  const [screen, show] = useState<Screen>(landing ? 'group' : 'list');
+  const [tab, setTab] = useState<Tab>(landing ? 'Network' : 'Goals');
   const [asList, setAsList] = useState(false);
   // The intro plays once on each device. Only people starting out get its question.
   const [intro, setIntro] = useState<'wait' | 'ask' | 'words' | 'none'>(() =>
@@ -97,8 +105,16 @@ export function Together({
   const [link, setLink] = useState<string>();
   const week = mondayOf(new Date());
   const goal = home?.goals.find((g) => g.id === selected);
-  const [part, setPart] = useState('Friends');
-  const [groupId, setGroupId] = useState<string>();
+  const [part, setPart] = useState(landing ? 'Groups' : 'Friends');
+  const [groupId, setGroupId] = useState(landing);
+  // The link made for a group, until its settings are opened again.
+  // The open group goal. Missing while a new one is being made.
+  const [togetherId, setTogetherId] = useState<string>();
+  const [nudged, setNudged] = useState<Notice>();
+  const [groupLink, setGroupLink] = useState<string>();
+  // The newest message seen in each group's chat, on this device.
+  const [chats, setChats] = useState<Record<string, number>>(() => JSON.parse(box().getItem(chatKey) ?? '{}'));
+  const unread = (g: Group) => !!g.chat && g.chat > (chats[g.id] ?? 0);
   const group = home?.groups.find((g) => g.id === groupId);
   const [palId, setPalId] = useState<string>();
   const pal = home?.pals.find((p) => p.id === palId);
@@ -167,7 +183,7 @@ export function Together({
       setFirstTitle(title);
       show('new');
       await backend.addGoal({ title, target: '', color: 'moss' });
-      show('list');
+      show(landing ? 'group' : 'list');
       setFirstTitle('');
       await refresh();
     });
@@ -196,6 +212,33 @@ export function Together({
     visit('group');
   }
 
+  const together = home?.groupGoals.find((g) => g.id === togetherId);
+  const groupGoals = {
+    open: (id: string) => {
+      setTogetherId(id);
+      visit('groupGoalPage');
+    },
+    // Tapping a finished one opens it, where it can be undone.
+    check: (id: string) => {
+      const goal = home!.groupGoals.find((g) => g.id === id)!;
+      const day = periodOf(goal, dayOf(new Date()), week);
+      if (didIt(goal, home!.id, day)) return groupGoals.open(id);
+      void act(() => backend.markGroupGoal(id, day, true));
+    },
+  };
+  function openChat(id: string) {
+    setGroupId(id);
+    visit('chat');
+  }
+  function sawChat(id: string, newest: number) {
+    setChats((now) => {
+      if (newest <= (now[id] ?? 0)) return now;
+      const next = { ...now, [id]: newest };
+      box().setItem(chatKey, JSON.stringify(next));
+      return next;
+    });
+  }
+
   const [opened, setOpened] = useState<string[]>(() => JSON.parse(box().getItem(promptKey) ?? '[]'));
   // Reminders cleared from the list. Weekly ones come back with the next week.
   const [cleared, setCleared] = useState<string[]>(() => JSON.parse(box().getItem(clearedKey) ?? '[]'));
@@ -219,6 +262,14 @@ export function Together({
         detail: 'The week ends on Sunday',
         open: () => openGoal(mine[0].id),
       });
+    for (const g of home.groups)
+      if (unread(g))
+        list.push({
+          id: 'chat/' + g.id + '/' + g.chat,
+          text: 'New messages in ' + g.name,
+          detail: 'Open the group chat',
+          open: () => openChat(g.id),
+        });
     if (settings.votes)
       for (const g of home.groups)
         if (
@@ -351,9 +402,9 @@ export function Together({
               });
               setFirstTitle('');
               // The goal exists from here on, so a failure mustn't lead to making it twice.
-              const { pals, groups } = fields.watchers;
+              const { pals, groups, all } = fields.watchers;
               const results = await Promise.allSettled([
-                ...pals.map((p) => backend.share(id, p, week)),
+                ...(all && !practicing ? [backend.shareWithAll(id, true, week)] : pals.map((p) => backend.share(id, p, week))),
                 ...groups.map((g) => backend.setGroupGoal(g, id, week)),
               ]);
               show('list');
@@ -838,19 +889,19 @@ export function Together({
                     : 'They’ll see this goal, its target and your check-ins from this week onward. Earlier weeks stay private.'
                   : 'Invite friends first. Once someone joins, you can share this goal with them.'}
               </Label>
-              {home!.pals.length > 1 && home!.pals.some((pal) => !goal.sharedWith.includes(pal.id)) && (
-                <Button
-                  primary
-                  disabled={busy}
-                  icon="people"
-                  label="Share with all pals"
-                  onPress={() =>
-                    act(async () => {
-                      for (const pal of home!.pals)
-                        if (!goal.sharedWith.includes(pal.id)) await backend.share(goal.id, pal.id, week);
-                    })
-                  }
-                />
+              {!practicing && (
+                <View style={ui.tight}>
+                  <Toggle
+                    title="Share with all pals"
+                    checked={!!goal.allPals}
+                    toggle={() => !busy && act(() => backend.shareWithAll(goal.id, !goal.allPals, week))}
+                  />
+                  <Label kind="label" color={c.muted}>
+                    {goal.allPals
+                      ? 'Pals you add later will see it too.'
+                      : 'Turn this on to share with every pal, including ones you add later.'}
+                  </Label>
+                </View>
               )}
               {home!.pals.map((pal) => {
                 const shared = goal.sharedWith.includes(pal.id);
@@ -862,8 +913,12 @@ export function Together({
                     label={shared ? 'Stop sharing with ' + pal.name : 'Share with ' + pal.name}
                     onPress={() =>
                       save(
-                        () =>
-                          shared ? backend.unshare(goal.id, pal.id) : backend.share(goal.id, pal.id, week),
+                        async () => {
+                          if (!shared) return backend.share(goal.id, pal.id, week);
+                          // Leaving someone out means it's no longer for everyone.
+                          if (goal.allPals) await backend.shareWithAll(goal.id, false, week);
+                          await backend.unshare(goal.id, pal.id);
+                        },
                         'detail',
                       )
                     }
@@ -899,6 +954,7 @@ export function Together({
               busy={busy}
               aim={aimFor(goal, week).label}
               ask={(open) => act(() => backend.askForIdeas(goal.id, open))}
+              like={(idea, yes) => act(() => backend.likeIdea(idea, yes))}
               suggest={async (text) => {
                 let sent = false;
                 await run(async () => {
@@ -971,6 +1027,10 @@ export function Together({
           clear={() => go('clearNotices')}
           open={(n) => {
             readNotice(n.id);
+            if (n.kind === 'nudge') {
+              setNudged(n);
+              return visit('nudgeNote');
+            }
             if (n.goal) return openGoal(n.goal);
             if (home!.groups.some((g) => g.id === n.group)) return openGroup(n.group!);
             // An invite or a request is answered in Network.
@@ -992,6 +1052,24 @@ export function Together({
           <Button primary label="Keep them" disabled={busy} onPress={() => go('notices')} />
           <Button label="Clear all" disabled={busy} onPress={() => save(clearAll, 'notices')} />
         </Page>
+      );
+    if (screen === 'nudgeNote' && nudged)
+      return (
+        <NudgeNote
+          home={home!}
+          // The refreshed copy has a photo link that still works.
+          nudge={home!.notices.find((n) => n.id === nudged.id) ?? nudged}
+          back={leave}
+          reply={
+            home!.pals.some((p) => p.id === nudged.actor)
+              ? () => {
+                  setSent(undefined);
+                  setPalId(nudged.actor);
+                  visit('nudge');
+                }
+              : undefined
+          }
+        />
       );
     if (screen === 'nudge' && pal)
       return (
@@ -1048,13 +1126,14 @@ export function Together({
           notice={notice}
           back={() => go(group ? 'groupSettings' : 'list')}
           color={firstColor(username, home!.groups.length + 1)}
-          save={(fields, picture) =>
+          save={({ membersEdit, ...fields }, picture) =>
             save(
               () =>
                 withPhotos([picture && { ...picture, frame: 'group' }], [group?.photo?.path], async ([photo]) => {
                   if (group) await backend.editGroup(group.id, { ...fields, photo });
                   else {
-                    setGroupId(await backend.createGroup({ ...fields, photo }, week));
+                    setGroupLink(undefined);
+                    setGroupId(await backend.createGroup({ ...fields, membersEdit, photo }, week));
                     setGroupTab('Feed');
                     setOrigins({ ...origins, group: 'list' });
                   }
@@ -1085,8 +1164,80 @@ export function Together({
           notice={notice}
           back={() => go('group')}
           invite={(id) => act(() => backend.inviteToGroup(group.id, id))}
+          link={groupLink}
+          makeLink={() =>
+            run(async () => {
+              setGroupLink(inviteLink(location.origin + location.pathname, await backend.createGroupLink(group.id)));
+            })
+          }
+          endLinks={() =>
+            run(async () => {
+              await backend.endInvites(group.id);
+              setGroupLink(undefined);
+              setMessage('Your links to this group are off. People who already joined stay.');
+            })
+          }
+          letEdit={(yes) => act(() => backend.letMembersEdit(group.id, yes))}
           edit={() => go('groupForm')}
           leave={() => save(() => backend.leaveGroup(group.id), 'list')}
+        />
+      );
+    if (screen === 'groupGoalPage' && together)
+      return (
+        <GroupGoalPage
+          key={together.id}
+          home={home!}
+          goal={together}
+          busy={busy}
+          notice={notice}
+          back={leave}
+          mark={(day, yes) => act(() => backend.markGroupGoal(together.id, day, yes))}
+          edit={() => go('groupGoalForm')}
+          remove={() =>
+            save(async () => {
+              await backend.deleteGroupGoal(together.id);
+              if (together.photo) void backend.dropPhotos([together.photo.path]);
+            }, origins.groupGoalPage ?? 'list')
+          }
+        />
+      );
+    if (screen === 'groupGoalForm' && (together ? mayChange(together, home!.id) : group))
+      return (
+        <GoalForm
+          group={home!.groups.find((g) => g.id === (together?.group ?? group!.id))?.name}
+          exists={!!together}
+          daily={together?.daily ?? true}
+          title={together?.title ?? ''}
+          target={together?.target}
+          color={together ? colorOf(together) : firstColor(username, home!.groupGoals.length + 2)}
+          photo={together?.photo}
+          fade={together?.fade}
+          finishBy={together?.finishBy ?? undefined}
+          busy={busy}
+          notice={notice}
+          back={() => go(together ? 'groupGoalPage' : 'group')}
+          save={({ shot, watchers: _, daily, ...fields }) =>
+            save(
+              () =>
+                withPhotos([shot], [together?.photo?.path], async ([photo]) => {
+                  const all = { ...fields, fade: !!fields.fade, finishBy: fields.finishBy ?? null, photo };
+                  if (together) await backend.editGroupGoal(together.id, all);
+                  else await backend.addGroupGoal(group!.id, !!daily, all);
+                }),
+              together ? 'groupGoalPage' : 'group',
+            )
+          }
+        />
+      );
+    if (screen === 'chat' && group)
+      return (
+        <GroupChat
+          key={group.id}
+          home={home!}
+          group={group}
+          backend={backend}
+          back={leave}
+          seen={(newest) => sawChat(group.id, newest)}
         />
       );
     if (screen === 'group' && group)
@@ -1102,7 +1253,19 @@ export function Together({
           notice={notice}
           back={leave}
           choose={() => go('groupGoal')}
-          settings={() => go('groupSettings')}
+          settings={() => {
+            setGroupLink(undefined);
+            go('groupSettings');
+          }}
+          goals={{
+            ...groupGoals,
+            add: () => {
+              setTogetherId(undefined);
+              go('groupGoalForm');
+            },
+          }}
+          chat={() => openChat(group.id)}
+          unread={unread(group)}
           react={(owner, at, kind) => act(() => backend.react(group.id, owner, at, kind))}
           vote={(person) => act(() => backend.vote(group.id, person, week))}
         />
@@ -1159,6 +1322,7 @@ export function Together({
         {tab === 'Me' && (
           <MeTab
             {...props}
+            together={groupGoals}
             list={asList}
             change={() => setAsList(!asList)}
             edit={(id) => begin(id, 'edit')}
@@ -1193,6 +1357,7 @@ export function Together({
                     setGroupId(undefined);
                     go('groupForm');
                   }}
+                  unread={unread}
                   answer={(id, yes) => act(() => backend.answerGroup(id, yes, week))}
                 />
               )
@@ -1250,7 +1415,14 @@ export function Together({
           },
         }}
       >
-        <View style={{ flex: 1, width: '100%', maxWidth: 600, alignSelf: 'center' }}>{page()}</View>
+        {/* A new key for each screen fades it in. Refreshing the data keeps the key. */}
+        <Animated.View
+          key={screen}
+          entering={fadeIn()}
+          style={{ flex: 1, width: '100%', maxWidth: 600, alignSelf: 'center' }}
+        >
+          {page()}
+        </Animated.View>
       </People.Provider>
     </Social.Provider>
   );
@@ -1275,8 +1447,11 @@ function GoalForm({
   notice,
   back,
   save,
+  group,
   ...initial
 }: FormProps & {
+  // The group's name, for a goal everyone in it does.
+  group?: string;
   // Set for a new goal, which can be shared right away.
   home?: Home;
   exists?: boolean;
@@ -1300,8 +1475,16 @@ function GoalForm({
   const c = usePalette();
   if (background.cropping) return background.cropping;
   return (
-    <Page title={exists ? 'Edit goal' : 'Add goal'} back={back}>
-      <Field label="My goal" placeholder="What do you want to achieve?" value={title} set={setTitle} />
+    <Page title={group ? (exists ? 'Edit group goal' : 'Add group goal') : exists ? 'Edit goal' : 'Add goal'} back={back}>
+      {group && (
+        <Label color={c.muted}>
+          Everyone in {group} does this together. The group streak grows only when everyone has done it.
+        </Label>
+      )}
+      <Field
+        label={group ? 'Our goal' : 'My goal'}
+        placeholder={group ? 'Ex. Study at least 3 hours' : 'What do you want to achieve?'}
+        value={title} set={setTitle} />
       {!exists && (
         <View style={ui.tight}>
           {!practicing && (
@@ -1315,7 +1498,9 @@ function GoalForm({
             />
           )}
           <Label kind="label" color={c.muted}>
-            {daily
+            {group
+              ? `Each person taps once ${daily ? 'a day' : 'a week'} when they’ve done it. You can’t switch this later.`
+              : daily
               ? 'For habits. Tap once on each day you do it to build a run and earn badges. You can’t switch this later.'
               : 'A goal can take as long as you need. You’ll set a small target and check in each week.'}
           </Label>
@@ -1323,8 +1508,8 @@ function GoalForm({
       )}
       {!started && (
         <Field
-          label={daily ? 'What makes a good day?' : 'This week’s target'}
-          placeholder={daily ? 'Ex. Stay under my calorie goal' : 'What would progress look like?'}
+          label={group ? 'It counts when you… (optional)' : daily ? 'What makes a good day?' : 'This week’s target'}
+          placeholder={group ? 'Ex. Finish 3 hours with your phone away' : daily ? 'Ex. Stay under my calorie goal' : 'What would progress look like?'}
           value={target}
           set={setTarget}
         />

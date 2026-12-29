@@ -32,11 +32,11 @@ test('practice joining survives a reload and an invite works once', async () => 
     removeItem: (key) => void saved.delete(key),
   };
   const first = practiceBackend(box);
-  assert.equal(await first.join('guess', 'June'), false);
+  assert.equal(await first.join('guess', 'June', '2026-12-28'), false);
   assert.equal(await first.me(), null);
-  assert.equal(await first.join(practice.invite, 'June'), true);
+  assert.equal(await first.join(practice.invite, 'June', '2026-12-28'), true);
   const reloaded = practiceBackend(box);
   assert.deepEqual(await reloaded.me(), { username: 'June' });
-  assert.equal(await reloaded.join(practice.invite, 'Rowan'), false);
-  assert.equal(await reloaded.accept(practice.invite), false);
+  assert.equal(await reloaded.join(practice.invite, 'Rowan', '2026-12-28'), false);
+  assert.equal(await reloaded.accept(practice.invite, '2026-12-28'), false);
 });

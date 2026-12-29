@@ -68,6 +68,22 @@ test('people back each other’s ideas once, never their own', async () => {
   assert.equal((await as(eunice, 'select * from idea_votes')).length, 0);
 });
 
+test('only the creator can mark a suggestion as liked, and its author sees it', async () => {
+  const { as, open, suggest, ideas } = await start();
+  await open(true);
+  await suggest(ian, 'Walk first');
+  const [{ id: idea }] = await ideas(ian);
+  const like = (who: string, yes = true) => as(who, 'select like_idea($1, $2)', [idea, yes]);
+  const liked = async () => (await as<{ liked: boolean }>(ian, 'select liked from goal_ideas'))[0].liked;
+  await assert.rejects(like(ian), /Not allowed/);
+  await assert.rejects(like(eunice), /Not allowed/);
+  await assert.rejects(as(ian, 'update goal_ideas set liked = true'), /permission denied/);
+  await like(june);
+  assert.equal(await liked(), true);
+  await like(june, false);
+  assert.equal(await liked(), false);
+});
+
 test('a new target goes where the current one is read from', () => {
   const entry = (week: string, next: string) => ({ week, next });
   const fresh = { target: 'First', checkIns: [] };

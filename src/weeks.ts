@@ -35,6 +35,15 @@ export function weekLabel(week: string, thisWeek: string) {
   return ago === 1 ? 'Last week' : ago + ' weeks ago';
 }
 
+export const shiftWeek = (week: string, by: number) =>
+  new Date(Date.parse(week) + by * 7 * day).toISOString().slice(0, 10);
+// Such as "Dec 21 – Dec 27".
+export function weekRange(week: string) {
+  const show = (time: number) =>
+    new Date(time).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return show(Date.parse(week)) + ' – ' + show(Date.parse(week) + 6 * day);
+}
+
 // The next step from the latest earlier check-in, or the goal's first target.
 export function targetFor(goal: { target: string; checkIns: { week: string; next: string }[] }, week: string) {
   const earlier = goal.checkIns.filter((c) => c.week < week && c.next);

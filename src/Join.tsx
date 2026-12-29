@@ -2,13 +2,14 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import type { Me } from './backend';
+import type { Invite, Me } from './backend';
 import { connect, practicing } from './connect';
 import { FontContext, useAppFonts } from './fonts';
 import { cleanName, nameProblem, nextStep, readCode, readInvite } from './joinRules';
 import { space as s, usePalette } from './theme';
 import { Together } from './Together';
 import { useAction } from './useAction';
+import { mondayOf } from './weeks';
 import { Button, Field, Label, fadeIn, ui } from './ui';
 
 // Keeps the invite if Safari reloads this tab.
@@ -67,16 +68,18 @@ function Flow() {
   const [backend] = useState(connect);
   const [invite] = useState(() => readInvite(location.hash) ?? sessionStorage.getItem(key) ?? undefined);
   const [me, setMe] = useState<Me | null>();
-  const [inviter, setInviter] = useState<string | null>();
+  const [offer, setOffer] = useState<Invite | null>();
+  const group = offer?.group;
+  const inviter = offer?.from;
   const [text, setText] = useState('');
-  const [joined, setJoined] = useState<string>();
+  const [joined, setJoined] = useState<Invite>();
   // What's typed so far while getting an account back.
   const [code, setCode] = useState<string>();
   const { run, busy, message, setMessage } = useAction();
 
   async function look() {
-    const [who, from] = await Promise.all([backend.me(), invite ? backend.inviter(invite) : null]);
-    setInviter(from);
+    const [who, from] = await Promise.all([backend.me(), invite ? backend.peek(invite) : null]);
+    setOffer(from);
     setMe(who);
   }
   const load = () => run(look);
@@ -101,27 +104,30 @@ function Flow() {
       </Screen>
     ) : null;
 
+  const about =
+    group &&
+    `${group.members} ${group.members === 1 ? 'member' : 'members'} so far. Everyone in it will see your name and picture. Your goals stay private until you share one.`;
   const step = nextStep({ username: me?.username, inviter });
   const name = cleanName(text);
   const problem = name ? nameProblem(name) : null;
 
   function finishInvite() {
     sessionStorage.removeItem(key);
-    setInviter(null);
+    setOffer(null);
   }
   const join = () =>
     run(async () => {
-      const worked = await backend.join(invite!, name);
+      const worked = await backend.join(invite!, name, mondayOf(new Date()));
       // Also covers an earlier try that worked but whose reply was lost.
       const who = await backend.me();
-      if (who) setJoined(inviter!);
+      if (who) setJoined(offer!);
       else if (!worked) setMessage('This invite isn’t active anymore. Ask your friend for a new one.');
       finishInvite();
       setMe(who);
     });
   const accept = () =>
     run(async () => {
-      if (await backend.accept(invite!)) setJoined(inviter!);
+      if (await backend.accept(invite!, mondayOf(new Date()))) setJoined(offer!);
       else setMessage('This invite is no longer valid. Ask your friend for a new link.');
       finishInvite();
     });
@@ -175,6 +181,13 @@ function Flow() {
         />
       </Screen>
     );
+  if (group?.full)
+    return (
+      <Screen id="full" title={group.name + ' is full'}>
+        <Label>A group holds up to 30 people. Ask {inviter} to let you know when there’s room.</Label>
+        {me?.username ? <Button primary label="Open the app" onPress={finishInvite} /> : returning}
+      </Screen>
+    );
   if (step === 'closed')
     return (
       <Screen id={step} title="You need an invite">
@@ -195,8 +208,12 @@ function Flow() {
     );
   if (step === 'join')
     return (
-      <Screen id={step} title={inviter + ' invited you'}>
-        <Label color={c.muted}>Keep each other going on the goals you choose to share.</Label>
+      <Screen id={step} title={group ? 'Join ' + group.name : inviter + ' invited you'}>
+        <Label color={c.muted}>
+          {group
+            ? inviter + ' invited you to this group. ' + about
+            : 'Keep each other going on the goals you choose to share.'}
+        </Label>
         <Field
           label="Your name"
           value={text}
@@ -226,9 +243,13 @@ function Flow() {
     );
   if (step === 'invite')
     return (
-      <Screen id={step} title={'Become pals with ' + inviter + '?'}>
-        <Label>You’ll see each other’s names. Your goals stay private until you share one.</Label>
-        <Button primary label="Accept" disabled={busy} onPress={accept} />
+      <Screen id={step} title={group ? 'Join ' + group.name + '?' : 'Become pals with ' + inviter + '?'}>
+        <Label>
+          {group
+            ? inviter + ' invited you to this group. ' + about
+            : 'You’ll see each other’s names. Your goals stay private until you share one.'}
+        </Label>
+        <Button primary label={group ? 'Join group' : 'Accept'} disabled={busy} onPress={accept} />
         <Button label="Not now" disabled={busy} onPress={finishInvite} />
         {notice}
       </Screen>
@@ -237,7 +258,8 @@ function Flow() {
     <Together
       backend={backend}
       username={me!.username!}
-      joined={joined}
+      joined={joined?.from}
+      landing={joined?.group?.id}
       note={message}
       renamed={(username) => setMe({ username })}
       deleted={() => {

@@ -9,7 +9,7 @@ import { dayOf } from './weeks';
 
 const inARow = (n: number) => n + (n === 1 ? ' day' : ' days') + ' in a row';
 
-export function DailyTag({ ink }: { ink?: string }) {
+export function DailyTag({ ink, text = 'Daily' }: { ink?: string; text?: string }) {
   const c = usePalette();
   const onPhoto = useContext(OnPhoto);
   return (
@@ -25,7 +25,7 @@ export function DailyTag({ ink }: { ink?: string }) {
       }}
     >
       <Label kind="label" color={ink ?? c.text}>
-        Daily
+        {text}
       </Label>
     </View>
   );

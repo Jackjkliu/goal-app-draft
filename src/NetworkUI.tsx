@@ -90,6 +90,24 @@ export function Avatar({ data, name, n = 44 }: { data: Draft; name: string; n?: 
   );
 }
 
+export function NewTag() {
+  const c = usePalette();
+  return (
+    <View
+      style={{
+        backgroundColor: c.text,
+        borderRadius: radius.pill,
+        paddingHorizontal: s.md,
+        paddingVertical: s.xs,
+        flexShrink: 0,
+      }}
+    >
+      <Label kind="label" color={c.bg}>
+        New
+      </Label>
+    </View>
+  );
+}
 export function Switcher({
   options,
   value,

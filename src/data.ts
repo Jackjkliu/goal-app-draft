@@ -24,6 +24,8 @@ export type Goal = Audience & {
   fade?: boolean;
   // Set for a goal that's ticked off every day.
   daily?: { done: boolean; run: number };
+  // Set for a goal a whole group does together.
+  group?: { daily: boolean; done: boolean; status: string };
   image?: Picture;
   entries: Entry[];
   updated?: number;

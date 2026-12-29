@@ -13,7 +13,12 @@ export type Group = {
   photo?: Photo;
   // False when the photo isn't darkened behind the text.
   fade?: boolean;
+  // The newest chat message from someone else.
+  chat?: number | null;
   prize: string;
+  admin: string | null;
+  // Whether members besides the admin can change the details above.
+  membersEdit: boolean;
   members: Member[];
   marks: Mark[];
   reactions: { owner: string; week: string; person: string; kind: Reaction }[];
@@ -27,6 +32,7 @@ export type GroupInvite = { id: string; name: string; from: string; members: num
   'description' | 'color' | 'photo' | 'fade'
 >;
 
+export const mayEdit = (group: Group, me: string) => group.membersEdit || group.admin === me;
 export const active = (group: Group) => group.members.filter((m) => !m.left);
 // Who was in the group that week. Later joiners don't change old results.
 const roster = (group: Group, week: string) =>
@@ -51,11 +57,13 @@ export const candidates = (group: Group, me: string, week: string) => {
 };
 
 export type Row = { id: string; rank: number; points: number; segments: [number, number, number] };
-// Vote points land once the week is over, because votes can still change until then.
-export function standings(group: Group, thisWeek: string): Row[] {
-  const rows = active(group).map(({ id }) => {
+// Points for one week, or for all time without one. Vote points land once the week is over,
+// because votes can still change until then.
+export function standings(group: Group, thisWeek: string, only?: string): Row[] {
+  const people = active(group).filter((m) => !only || m.joined <= only);
+  const rows = people.map(({ id }) => {
     const segments: Row['segments'] = [0, 0, 0];
-    for (const mark of group.marks.filter((k) => k.person === id)) {
+    for (const mark of group.marks.filter((k) => k.person === id && (!only || k.week === only))) {
       const base = {
         member: id,
         groupSize: roster(group, mark.week).length,
@@ -76,6 +84,9 @@ export function standings(group: Group, thisWeek: string): Row[] {
   // Equal points share a rank.
   return rows.map((row) => ({ ...row, rank: 1 + rows.filter((other) => other.points > row.points).length }));
 }
+// The first week there's a board for.
+export const firstWeek = (group: Group, thisWeek: string) =>
+  [thisWeek, ...active(group).map((m) => m.joined), ...group.marks.map((k) => k.week)].sort()[0];
 // The card shows only the people next to you.
 export function nearby(rows: Row[], me: string) {
   const at = rows.findIndex((row) => row.id === me);
