@@ -1,6 +1,6 @@
 import { Pressable } from './ui';
 import { useEffect, useState } from 'react';
-import { BackHandler, Platform, ScrollView, Text, View } from 'react-native';
+import { BackHandler, View } from 'react-native';
 import { Icon } from './Artwork';
 import { Label, Button, Page, ui, TabTitle } from './ui';
 import { Avatar, Switcher, Person, Bell } from './NetworkUI';
@@ -8,60 +8,20 @@ import { GroupCards, GroupPage, type Ballots } from './Groups';
 import { PalPicker } from './PalPicker';
 import type { Draft, Goal, Group } from './data';
 import { sharedWeeks } from './networkRules';
-import { radius, size, space as s, usePalette } from './theme';
-import { useType } from './fonts';
+import { space as s, usePalette } from './theme';
+import { InviteLink } from './InviteLink';
 import Animated, { FadeIn, FadeInDown, useReducedMotion, ReduceMotion } from 'react-native-reanimated';
 import { Nudge, type Note } from './Nudge';
 
 function Invite({ link, back }: { link: string; back: () => void }) {
-  const [copied, setCopied] = useState(false);
-  const c = usePalette(),
-    f = useType();
-  async function copy() {
-    try {
-      if (navigator.clipboard) await navigator.clipboard.writeText(link);
-      else {
-        const input = document.createElement('textarea');
-        input.value = link;
-        document.body.appendChild(input);
-        try {
-          input.select();
-          input.setSelectionRange(0, link.length);
-          if (!document.execCommand('copy')) return;
-        } finally {
-          input.remove();
-        }
-      }
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
-  }
+  const c = usePalette();
   return (
     <Page title="Invite a friend" back={back}>
       <Label kind="title">Your invite link</Label>
       <Label color={c.muted}>
         This sample link shows how invitations will work. It won’t connect accounts or send a message.
       </Label>
-      <Text
-        selectable
-        style={{
-          color: c.text,
-          fontFamily: f.sans,
-          fontSize: size.body,
-          backgroundColor: c.surface,
-          padding: s.lg,
-          borderRadius: radius.input,
-        }}
-      >
-        {link}
-      </Text>
-      {Platform.OS === 'web' && (
-        <Button primary label={copied ? 'Copied' : 'Copy link'} onPress={copy} />
-      )}
-      <Label kind="label" color={c.muted}>
-        You can also press and hold the link to copy it.
-      </Label>
+      <InviteLink link={link} />
     </Page>
   );
 }

@@ -1,9 +1,9 @@
 import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
-// Runs the real migration in local Postgres. Only Supabase's sign-in is stubbed.
+// Runs the real migrations in local Postgres. Only Supabase's sign-in is stubbed.
 const owner = '00000000-0000-4000-8000-000000000001';
 const pal = '00000000-0000-4000-8000-000000000002';
 const stranger = '00000000-0000-4000-8000-000000000003';
@@ -14,7 +14,7 @@ let db: PGlite;
 before(async () => {
   db = new PGlite();
   await db.exec(`
-    create role anon; create role authenticated;
+    create role anon; create role authenticated; create role supabase_auth_admin;
     create schema auth; grant usage on schema auth to anon, authenticated;
     create table auth.users (id uuid primary key);
     create function auth.uid() returns uuid language sql stable
@@ -23,9 +23,8 @@ before(async () => {
     alter default privileges in schema public grant all on tables to anon, authenticated;
     alter default privileges in schema public grant all on functions to anon, authenticated;
   `);
-  await db.exec(
-    readFileSync(new URL('../supabase/migrations/0001_shared_goals.sql', import.meta.url), 'utf8'),
-  );
+  const folder = new URL('../supabase/migrations/', import.meta.url);
+  for (const file of readdirSync(folder).sort()) await db.exec(readFileSync(new URL(file, folder), 'utf8'));
 });
 after(() => db.close());
 
@@ -170,4 +169,36 @@ test('filling in an older week after sharing keeps it private', async () => {
   await share();
   await checkIn(-1);
   assert.deepEqual(await weeksSeen(pal), []);
+});
+
+test('new accounts need a live invite', async () => {
+  const signUp = async (metadata: object) => {
+    const event = { user: { email: 'new@example.com', user_metadata: metadata } };
+    return db.transaction(async (tx) => {
+      await tx.exec('set local role supabase_auth_admin');
+      const { rows } = await tx.query<{ r: { error?: object } }>('select require_invite($1::jsonb) as r', [
+        JSON.stringify(event),
+      ]);
+      return !rows[0].r.error;
+    });
+  };
+  const token = await invite();
+  assert.equal(await signUp({ invite: token }), true);
+  assert.equal(await signUp({}), false);
+  assert.equal(await signUp({ invite: 'guess' }), false);
+  await accept(stranger, token);
+  assert.equal(await signUp({ invite: token }), false);
+  for (const user of [null, stranger])
+    await assert.rejects(as(user, "select require_invite('{}'::jsonb)"), denied);
+});
+
+test('an invite link reveals only the sender’s name, and only while it works', async () => {
+  const peek = async (user: string | null, token: string) =>
+    (await as<{ name: string | null }>(user, 'select peek_invite($1) as name', [token]))[0].name;
+  const token = await invite();
+  assert.equal(await peek(null, token), 'June');
+  assert.equal(await peek(owner, token), null);
+  assert.equal(await peek(null, 'guess'), null);
+  await accept(stranger, token);
+  assert.equal(await peek(null, token), null);
 });

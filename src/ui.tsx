@@ -16,6 +16,7 @@ import {
   StyleSheet,
   View,
   TextInput,
+  type TextInputProps,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -159,6 +160,7 @@ export function Field({
   placeholder,
   max = 140,
   multi = true,
+  input,
 }: {
   label: string;
   value: string;
@@ -166,6 +168,7 @@ export function Field({
   placeholder: string;
   max?: number;
   multi?: boolean;
+  input?: TextInputProps;
 }) {
   const c = usePalette(),
     f = useType();
@@ -173,6 +176,7 @@ export function Field({
     <View style={ui.tight}>
       <Label>{label}</Label>
       <TextInput
+        {...input}
         value={value}
         onChangeText={set}
         accessibilityLabel={label}
