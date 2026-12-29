@@ -4,7 +4,7 @@ import { Avatar, Bell } from './NetworkUI';
 import { Identity } from './ProfileEditor';
 import type { Draft } from './data';
 import { fadeIn } from './ui';
-import { Platform, View, StyleSheet, type ViewStyle } from 'react-native';
+import { Platform, View, type ViewStyle } from 'react-native';
 import Animated, {
   useAnimatedScrollHandler,
   useAnimatedStyle,
@@ -12,27 +12,40 @@ import Animated, {
   useReducedMotion,
   type SharedValue,
 } from 'react-native-reanimated';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Artwork, Icon } from './Artwork';
+import { Icon, OnPhoto } from './Artwork';
+import { Backdrop } from './GoalLook';
 import { ui, Label, Button, TabTitle } from './ui';
 import { DailyTag } from './DailyGoal';
 import { usePalette, cardColor, contrast, goalText, inkOn, photo, space as s, radius } from './theme';
 import type { Goal } from './data';
-import { privateGoal, streak } from './goalRules';
+import { shortNames, streak, type Viewers } from './goalRules';
 
 export type Actions = {
   open: (g: Goal) => void;
   check: (g: Goal) => void;
   edit: (g: Goal) => void;
-  audience: (g: Goal) => string;
+  audience: (g: Goal) => Viewers;
 };
-export function Visibility({ goal, name, ink }: { goal: Goal; name: string; ink: string }) {
+// Friends and groups each get their own icon, side by side while they fit.
+export function Visibility({ pals, groups, ink, lead = '' }: Viewers & { ink: string; lead?: string }) {
+  const rows = [
+    { icon: 'people', kind: 'Friends', text: pals.length ? lead + shortNames(pals) : '' },
+    { icon: 'group', kind: 'Groups', text: shortNames(groups) },
+    { icon: 'lock', kind: 'Visibility', text: pals.length || groups.length ? '' : 'Only you' },
+  ] as const;
   return (
-    <View style={ui.row}>
-      <Icon name={privateGoal(goal) ? 'lock' : 'people'} color={ink} n={16} />
-      <Label color={ink} kind="label">
-        {name}
-      </Label>
+    <View style={[ui.wrap, { columnGap: s.lg, rowGap: s.xs }]}>
+      {rows.map(
+        ({ icon, kind, text }) =>
+          !!text && (
+            <View key={icon} accessible accessibilityLabel={kind + ': ' + text} style={[ui.row, { maxWidth: '100%' }]}>
+              <Icon name={icon} color={ink} n={16} />
+              <Label color={ink} kind="label">
+                {text}
+              </Label>
+            </View>
+          ),
+      )}
     </View>
   );
 }
@@ -81,71 +94,66 @@ export function Card({
       ]}
     >
       {!list && g.image && (
-        <>
-          <Artwork picture={g.image} />
-          <LinearGradient
-            colors={photo.shade}
-            locations={[0, 0.18, 0.54]}
-            style={StyleSheet.absoluteFill}
-          />
-        </>
+        <Backdrop picture={g.image} fade={g.fade} />
       )}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={g.title}
-        onPress={() => actions.open(g)}
-        style={{
-          padding: list ? s.lg : s.xl,
-          paddingBottom: s.md,
-          gap: s.md,
-          minHeight: list ? 0 : 204,
-          justifyContent: !list && !g.image ? 'space-between' : 'flex-end',
-        }}
-      >
-        {!list && g.image && <View style={{ height: 110 }} />}
-        <View style={ui.row}>
-          {list && (
-            <View
-              style={{
-                height: 14,
-                width: 14,
-                borderRadius: 7,
-                backgroundColor: cardColor(g.color),
-                borderWidth: 1,
-                borderColor: c.muted,
-              }}
-            />
-          )}
-          <View style={ui.fill}>
-            <Visibility goal={g} name={actions.audience(g)} ink={ink} />
+      <OnPhoto.Provider value={!list && !!g.image && g.fade === false}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={g.title}
+          onPress={() => actions.open(g)}
+          style={{
+            padding: list ? s.lg : s.xl,
+            paddingBottom: s.md,
+            gap: s.md,
+            minHeight: list ? 0 : 204,
+            justifyContent: !list && !g.image ? 'space-between' : 'flex-end',
+          }}
+        >
+          {!list && g.image && <View style={{ height: 110 }} />}
+          <View style={ui.row}>
+            {list && (
+              <View
+                style={{
+                  height: 14,
+                  width: 14,
+                  borderRadius: 7,
+                  backgroundColor: cardColor(g.color),
+                  borderWidth: 1,
+                  borderColor: c.muted,
+                }}
+              />
+            )}
+            <View style={ui.fill}>
+              <Visibility {...actions.audience(g)} ink={ink} />
+            </View>
+            {g.daily && <DailyTag ink={ink} />}
+            <Icon name="right" n={18} color={ink} />
           </View>
-          {g.daily && <DailyTag ink={ink} />}
-          <Icon name="right" n={18} color={ink} />
-        </View>
-        <Label kind={list ? 'heading' : 'title'} color={ink} lines={list ? 2 : 3}>
-          {g.title}
-        </Label>
-        {!!g.daily?.run && (
-          <Label kind="label" color={ink}>
-            {g.daily.run} {g.daily.run === 1 ? 'day' : 'days'} in a row
+          <Label kind={list ? 'heading' : 'title'} color={ink} lines={list ? 2 : 3}>
+            {g.title}
           </Label>
-        )}
-        {!!g.finish && (
-          <Label kind="label" color={ink}>
-            {g.finish}
-          </Label>
-        )}
-        {!!g.target && (
-          <View style={{ gap: s.xs }}>
+          {!!g.daily?.run && (
             <Label kind="label" color={ink}>
-              {g.daily ? 'A good day means' : 'This week'}
+              {g.daily.run} {g.daily.run === 1 ? 'day' : 'days'} in a row
             </Label>
-            <Label color={ink} lines={2}>
-              {g.target}
+          )}
+          {!!g.finish && (
+            <Label kind="label" color={ink}>
+              {g.finish}
             </Label>
-          </View>
-        )}
-      </Pressable>
+          )}
+          {!!g.target && (
+            <View style={{ gap: s.xs }}>
+              <Label kind="label" color={ink}>
+                {g.daily ? 'A good day means' : 'This week'}
+              </Label>
+              <Label color={ink} lines={2}>
+                {g.target}
+              </Label>
+            </View>
+          )}
+        </Pressable>
+      </OnPhoto.Provider>
       <View
         style={[ui.wrap, { paddingHorizontal: list ? s.lg : s.xl, paddingBottom: list ? s.lg : s.xl }]}
       >

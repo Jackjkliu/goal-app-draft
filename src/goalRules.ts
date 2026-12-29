@@ -22,3 +22,13 @@ export function streak(cards: Goal[], personal: boolean) {
 export function groupConflict(cards: Goal[], goal: Goal, id: string) {
   return cards.find((g) => g.id !== goal.id && g.groups.includes(id));
 }
+
+// The names of the friends and groups who can see a goal.
+export type Viewers = { pals: readonly string[]; groups: readonly string[] };
+export const viewerText = ({ pals, groups }: Viewers) => [...pals, ...groups].join(', ') || 'Only me';
+
+// Up to four names in full. A longer list ends in a count, such as "Ana, Bo, Cy, +2 others".
+export function shortNames(names: readonly string[]) {
+  if (names.length <= 4) return names.join(', ');
+  return [...names.slice(0, 3), `+${names.length - 3} others`].join(', ');
+}

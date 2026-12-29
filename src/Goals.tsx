@@ -1,3 +1,4 @@
+import { viewerText } from './goalRules';
 import { useEffect, useState } from 'react';
 import {
   BackHandler,
@@ -173,11 +174,10 @@ export function Goals({ initial, startTab }: { initial?: string; startTab?: Tab 
     open: (g) => go(g, 'detail'),
     edit: (g) => go(g, 'edit'),
     check: (g) => go(g, 'check'),
-    audience: (g) =>
-      [
-        ...g.pals,
-        ...data.groups.filter((group) => g.groups.includes(group.id)).map((group) => group.name),
-      ].join(', ') || 'Only me',
+    audience: (g) => ({
+      pals: g.pals,
+      groups: data.groups.filter((group) => g.groups.includes(group.id)).map((group) => group.name),
+    }),
   };
   const props = { goal: selected, save, back, data, cards };
   const home = screen === 'deck' && !settings;
@@ -259,7 +259,7 @@ export function Goals({ initial, startTab }: { initial?: string; startTab?: Tab 
                 >
                   <Label kind="title">{selected.title}</Label>
                 </View>
-                <Visibility goal={selected} name={actions.audience(selected)} ink={c.muted} />
+                <Visibility {...actions.audience(selected)} ink={c.muted} />
               </View>
               <View style={[ui.panel, { backgroundColor: c.surface }]}>
                 <Label color={c.muted}>This week’s target</Label>
@@ -304,7 +304,7 @@ export function Goals({ initial, startTab }: { initial?: string; startTab?: Tab 
             <Settings
               cards={cards}
               data={data}
-              audience={actions.audience}
+              audience={(g) => viewerText(actions.audience(g))}
               close={() => openSettings(false)}
               save={(changed) =>
                 commit(

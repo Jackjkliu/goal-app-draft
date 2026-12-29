@@ -217,3 +217,11 @@ test('the daily nudge limit is an answer, not an error', async () => {
   assert.equal(await setup({ '/rest/v1/rpc/send_nudge': { body: 'x' } }).backend.nudge('a', note), true);
   await assert.rejects(setup({}).backend.nudge('a', note));
 });
+
+test('the photo fade is saved with a goal, and left alone when it isn’t mentioned', async () => {
+  const { backend, sent } = setup({ 'PATCH /rest/v1/goals': { status: 204 } });
+  const goal = { title: 'Kayak', target: '', color: 'sky', photo: null };
+  await backend.editGoal('a', { ...goal, fade: false });
+  await backend.editGoal('a', goal);
+  assert.deepEqual(sent.map((r) => r.body), [{ ...goal, photo_fade: false }, goal]);
+});

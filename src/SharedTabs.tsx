@@ -4,7 +4,7 @@ import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native
 import type { Home, SharedGoal } from './backend';
 import { Artwork, Icon } from './Artwork';
 import type { Goal } from './data';
-import { Card, type Actions } from './Deck';
+import { Card, type Actions, Visibility } from './Deck';
 import { DailyTag, ProudDay } from './DailyGoal';
 import { dayRun } from './days';
 import { feed, isNewCheckIn, latestNews, type Seen } from './news';
@@ -18,12 +18,16 @@ import { dayOf, finishText, streak, streakRisk, targetFor, weekLabel, weeksAgo }
 
 export const colorOf = (goal: { color: string }): Goal['color'] => (isGoalColor(goal.color) ? goal.color : 'moss');
 // The pals and groups that can see one of your goals.
-export const audience = (goal: SharedGoal, home: Home) => [
-  ...home.pals.filter((p) => goal.sharedWith.includes(p.id)).map((p) => p.name),
-  ...home.groups
+const viewers = (goal: SharedGoal, home: Home) => ({
+  pals: home.pals.filter((p) => goal.sharedWith.includes(p.id)).map((p) => p.name),
+  groups: home.groups
     .filter((g) => g.members.some((m) => m.id === home.id && m.goal === goal.id))
     .map((g) => g.name),
-];
+});
+export function audience(goal: SharedGoal, home: Home) {
+  const { pals, groups } = viewers(goal, home);
+  return [...pals, ...groups];
+}
 
 export const doneToday = (goal: SharedGoal) => !!goal.days?.some((d) => d.day === dayOf(new Date()));
 
@@ -38,8 +42,8 @@ const asCard = (goal: SharedGoal, home: Home, week: string): Goal => ({
   color: colorOf(goal),
   finish: goal.finishBy ? finishText(goal.finishBy, dayOf(new Date())) : undefined,
   image: goal.photo?.uri ? goal.photo : undefined,
-  pals: audience(goal, home),
-  groups: [],
+  fade: goal.fade,
+  ...viewers(goal, home),
   entries: goal.checkIns.map(({ photo: _, reactions: __, ...entry }) => ({ ...entry, week: weeksAgo(entry.week, week) })),
 });
 
@@ -74,13 +78,15 @@ export function StreakRisk({ text }: { text: string }) {
 
 export function Audience({ goal, home, hint }: { goal: SharedGoal; home: Home; hint?: boolean }) {
   const c = usePalette();
-  const names = audience(goal, home);
+  const names = viewers(goal, home);
+  if (goal.mine && (names.pals.length || names.groups.length))
+    return <Visibility {...names} ink={c.muted} lead="Shared with " />;
   const onlyYou = hint && (home.pals.length || home.groups.length) ? 'Only you. Open to share' : 'Only you';
   return (
     <View style={ui.row}>
-      <Icon name={!goal.mine || names.length ? 'people' : 'lock'} color={c.muted} n={16} />
+      <Icon name={goal.mine ? 'lock' : 'people'} color={c.muted} n={16} />
       <Label kind="label" color={c.muted}>
-        {!goal.mine ? goal.owner + '’s goal' : names.length ? 'Shared with ' + names.join(', ') : onlyYou}
+        {goal.mine ? onlyYou : goal.owner + '’s goal'}
       </Label>
     </View>
   );
@@ -283,7 +289,7 @@ export function MeTab({
     open: (g) => open(g.id),
     check: (g) => check(g.id),
     edit: (g) => edit(g.id),
-    audience: (g) => g.pals.join(', ') || 'Only you',
+    audience: ({ pals, groups }) => ({ pals, groups }),
   };
   const me = home.people[home.id] ?? { name: username };
   return (

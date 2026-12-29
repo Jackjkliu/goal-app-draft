@@ -1,33 +1,44 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Artwork } from './Artwork';
+import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { Artwork, OnPhoto } from './Artwork';
 import { frames, type Frame } from './crop';
 import type { Goal, PhotoSource, Picture } from './data';
 import { ColorPicker, choosePhoto } from './Forms';
 import { PhotoCrop, type Selection } from './PhotoCrop';
 import { DateInput, hasPickers } from './PhonePickers';
+import { Toggle } from './Settings';
 import { cardColor, inkOn, photo as shade, radius, space as s, usePalette } from './theme';
 import { Button, Label, ui } from './ui';
 import { dayOf, finishText } from './weeks';
 
 // A photo behind a card's text. Goal cards are tall enough to fade into the dark part.
-export function Backdrop({ picture, even }: { picture: Picture; even?: boolean }) {
+// Without the fade, put the text in an OnPhoto provider so it stays readable.
+export function Backdrop({ picture, even, fade = true }: { picture: Picture; even?: boolean; fade?: boolean }) {
+  const dark = useSharedValue(fade ? 1 : 0);
+  useEffect(() => {
+    dark.value = withTiming(fade ? 1 : 0, { duration: 210, reduceMotion: ReduceMotion.Never });
+  }, [fade, dark]);
+  const shown = useAnimatedStyle(() => ({ opacity: dark.value }));
   return (
     <>
       <Artwork picture={picture} />
-      <LinearGradient
-        colors={even ? [shade.veil, shade.veil] : shade.shade}
-        locations={even ? [0, 1] : [0, 0.18, 0.54]}
-        style={StyleSheet.absoluteFill}
-      />
+      <Animated.View style={[StyleSheet.absoluteFill, shown]}>
+        <LinearGradient
+          colors={even ? [shade.veil, shade.veil] : shade.shade}
+          locations={even ? [0, 1] : [0, 0.18, 0.54]}
+          style={StyleSheet.absoluteFill}
+        />
+      </Animated.View>
     </>
   );
 }
 
 // Moving and zooming a card's photo. It takes over the screen while it's open.
-export function useBackground(initial?: PhotoSource, frame: Frame = 'card') {
+export function useBackground(initial?: PhotoSource, frame: Frame = 'card', faded = true) {
   const [photo, setPhoto] = useState(initial);
+  const [fade, setFade] = useState(faded);
   const [picked, setPicked] = useState<Selection>();
   const pick = () => choosePhoto((image, ratio) => setPicked({ ...image, ratio, frame }));
   function adjust() {
@@ -50,7 +61,73 @@ export function useBackground(initial?: PhotoSource, frame: Frame = 'card') {
       }}
     />
   );
-  return { photo, frame, cropping, pick, adjust, remove: () => setPhoto(undefined) };
+  return { photo, frame, fade, setFade, cropping, pick, adjust, remove: () => setPhoto(undefined) };
+}
+
+// The photo is a layer over the colored card, with its own copy of the title. Fading that
+// layer blends photo, color and text together while the card changes height.
+function Preview({
+  title,
+  card,
+  photo,
+  ratios,
+  even,
+  dark,
+}: {
+  title: string;
+  card: string;
+  photo?: PhotoSource;
+  ratios: { plain: number; photo: number };
+  even: boolean;
+  dark: boolean;
+}) {
+  // A removed photo has to stay on screen until it has faded.
+  const [last, setLast] = useState(photo);
+  if (photo && photo !== last) setLast(photo);
+  const shown = useSharedValue(photo ? 1 : 0);
+  const tall = useSharedValue(photo ? 1 : 0);
+  const on = !!photo;
+  useEffect(() => {
+    shown.value = withTiming(on ? 1 : 0, { duration: 320, reduceMotion: ReduceMotion.Never });
+    tall.value = withTiming(on ? 1 : 0, { duration: 380 });
+  }, [on, shown, tall]);
+  const layer = useAnimatedStyle(() => ({ opacity: shown.value }));
+  const shape = useAnimatedStyle(() => ({
+    aspectRatio: 1 / (1 / ratios.plain + (1 / ratios.photo - 1 / ratios.plain) * tall.value),
+  }));
+  const text = (ink: string) => (
+    <Label kind="title" lines={3} color={ink}>
+      {title}
+    </Label>
+  );
+  return (
+    <Animated.View
+      testID="card-preview"
+      style={[
+        {
+          width: '100%',
+          borderRadius: radius.card,
+          overflow: 'hidden',
+          backgroundColor: card,
+          justifyContent: 'flex-end',
+          padding: s.xl,
+        },
+        shape,
+      ]}
+    >
+      {text(inkOn(card))}
+      {last && (
+        <Animated.View
+          aria-hidden
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end', padding: s.xl }, layer]}
+        >
+          <Backdrop picture={last} even={even} fade={dark} />
+          <OnPhoto.Provider value={!dark}>{text(shade.ink)}</OnPhoto.Provider>
+        </Animated.View>
+      )}
+    </Animated.View>
+  );
 }
 
 export function CardLook({
@@ -80,32 +157,29 @@ export function CardLook({
       {background && (
         <View style={ui.tight}>
           <Label>Card background</Label>
-          <View
-            testID="card-preview"
-            style={{
-              width: '100%',
-              aspectRatio: photo || group ? frames[background.frame].ratio : 2.4,
-              borderRadius: radius.card,
-              overflow: 'hidden',
-              backgroundColor: card,
-              justifyContent: 'flex-end',
-              padding: s.xl,
-            }}
-          >
-            {photo && (
-<Backdrop picture={photo} even={group} />)}
-            <Label kind="title" lines={3} color={photo ? shade.ink : inkOn(card)}>
-              {title.trim() || empty}
-            </Label>
-          </View>
+          <Preview
+            title={title.trim() || empty}
+            card={card}
+            photo={photo}
+            ratios={{ plain: group ? frames.group.ratio : 2.4, photo: frames[background.frame].ratio }}
+            even={group}
+            dark={background.fade}
+          />
           <View style={ui.wrap}>
             <Button
               icon="photo"
-              label={photo ? 'Adjust background' : 'Add background photo'}
+              label={photo ? 'Adjust photo' : 'Add background photo'}
               onPress={photo ? background.adjust : background.pick}
             />
-            {photo && <Button label="Remove background" onPress={background.remove} />}
+            {photo && <Button label="Remove photo" onPress={background.remove} />}
           </View>
+          {photo && (
+            <Toggle
+              title="Dark fade behind text"
+              checked={background.fade}
+              toggle={() => background.setFade(!background.fade)}
+            />
+          )}
         </View>
       )}
     </View>

@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { View } from 'react-native';
-import { Icon } from './Artwork';
+import { Icon, OnPhoto } from './Artwork';
 import type { SharedGoal } from './backend';
 import { addDays, badges, bestRun, dayLabel, dayRun, type GoalDay } from './days';
-import { cardColor, inkOn, radius, space as s, usePalette } from './theme';
+import { cardColor, inkOn, photo, radius, space as s, usePalette } from './theme';
 import { Button, Field, Label, ui } from './ui';
 import { dayOf } from './weeks';
 
@@ -11,11 +11,13 @@ const inARow = (n: number) => n + (n === 1 ? ' day' : ' days') + ' in a row';
 
 export function DailyTag({ ink }: { ink?: string }) {
   const c = usePalette();
+  const onPhoto = useContext(OnPhoto);
   return (
     <View
       style={{
         borderWidth: 1,
         borderColor: ink ?? c.muted,
+        backgroundColor: onPhoto ? photo.scrim : undefined,
         borderRadius: radius.pill,
         paddingHorizontal: s.sm,
         paddingVertical: 2,

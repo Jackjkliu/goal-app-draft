@@ -12,6 +12,7 @@ import {
   type Group,
 } from './groupRules';
 import type { Goal, PhotoSource } from './data';
+import { OnPhoto } from './Artwork';
 import { Backdrop, CardLook, useBackground } from './GoalLook';
 import { ReactionButton } from './Groups';
 import { cleanName, nameProblem } from './joinRules';
@@ -79,7 +80,7 @@ function Board({ home, week, group }: Base & { group: Group }) {
 }
 
 // The colored or photo part of a group. Kept short so several fit on a screen.
-function Banner({ group, children }: { group: Pick<Group, 'color' | 'photo'>; children: (ink: string) => ReactNode }) {
+function Banner({ group, children }: { group: Pick<Group, 'color' | 'photo' | 'fade'>; children: (ink: string) => ReactNode }) {
   const card = cardColor(group.color);
   const picture = group.photo?.uri ? group.photo : undefined;
   return (
@@ -94,8 +95,10 @@ function Banner({ group, children }: { group: Pick<Group, 'color' | 'photo'>; ch
         justifyContent: 'space-between',
       }}
     >
-      {picture && <Backdrop picture={picture} even />}
-      {children(picture ? shade.ink : inkOn(card))}
+      {picture && <Backdrop picture={picture} even fade={group.fade} />}
+      <OnPhoto.Provider value={!!picture && group.fade === false}>
+        {children(picture ? shade.ink : inkOn(card))}
+      </OnPhoto.Provider>
     </View>
   );
 }
@@ -110,7 +113,9 @@ function Faces({ home, group, ring }: { home: Home; group: Group; ring: string }
             key={m.id}
             style={{ marginLeft: i ? -8 : 0, borderWidth: 1.5, borderColor: ring, borderRadius: radius.pill }}
           >
-            <Face person={personOf(home, m.id)} n={28} />
+            <OnPhoto.Provider value={false}>
+              <Face person={personOf(home, m.id)} n={28} />
+            </OnPhoto.Provider>
           </View>
         ))}
     </View>
@@ -229,7 +234,7 @@ export function GroupForm({
   const [text, setText] = useState(group?.name ?? '');
   const [description, setDescription] = useState(group?.description ?? '');
   const [color, setColor] = useState<Goal['color']>(group && isGoalColor(group.color) ? group.color : first);
-  const background = useBackground(group?.photo, 'group');
+  const background = useBackground(group?.photo, 'group', group?.fade);
   const [prize, setPrize] = useState(group?.prize ?? '');
   const name = cleanName(text);
   const problem = name ? nameProblem(name) : null;
@@ -262,7 +267,7 @@ export function GroupForm({
         primary
         label={group ? 'Save group' : 'Create group'}
         disabled={busy || !name || !!problem}
-        onPress={() => save({ name, description: description.trim(), prize: prize.trim(), color }, background.photo)}
+        onPress={() => save({ name, description: description.trim(), prize: prize.trim(), color, fade: background.fade }, background.photo)}
       />
     </Page>
   );

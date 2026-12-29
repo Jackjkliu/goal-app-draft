@@ -11,6 +11,8 @@ export type Group = {
   description: string;
   color: string;
   photo?: Photo;
+  // False when the photo isn't darkened behind the text.
+  fade?: boolean;
   prize: string;
   members: Member[];
   marks: Mark[];
@@ -22,7 +24,7 @@ export type Group = {
 };
 export type GroupInvite = { id: string; name: string; from: string; members: number } & Pick<
   Group,
-  'description' | 'color' | 'photo'
+  'description' | 'color' | 'photo' | 'fade'
 >;
 
 export const active = (group: Group) => group.members.filter((m) => !m.left);

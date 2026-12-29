@@ -20,6 +20,8 @@ export type Goal = Audience & {
   target: string;
   color: GoalColor;
   finish?: string;
+  // False when the photo isn't darkened behind the text.
+  fade?: boolean;
   // Set for a goal that's ticked off every day.
   daily?: { done: boolean; run: number };
   image?: Picture;

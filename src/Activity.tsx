@@ -1,3 +1,4 @@
+import { viewerText } from './goalRules';
 import { useContext } from 'react';
 import { Modal, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -64,7 +65,7 @@ export function Activity({
                   <View style={ui.fill}>
                     <Label>You</Label>
                     <Label kind="label" color={c.muted}>
-                      {actions.audience(g)}
+                      {viewerText(actions.audience(g))}
                     </Label>
                   </View>
                 </Person>

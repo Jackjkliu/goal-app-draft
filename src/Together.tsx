@@ -347,7 +347,7 @@ export function Together({
             run(async () => {
               let id = '';
               await withPhotos([fields.shot], [], async ([photo]) => {
-                id = await backend.addGoal({ title: fields.title, target: fields.target, color: fields.color, finishBy: fields.finishBy, daily: fields.daily, photo });
+                id = await backend.addGoal({ title: fields.title, target: fields.target, color: fields.color, finishBy: fields.finishBy, daily: fields.daily, fade: fields.fade, photo });
               });
               setFirstTitle('');
               // The goal exists from here on, so a failure mustn't lead to making it twice.
@@ -378,6 +378,7 @@ export function Together({
           notice={notice}
           back={() => go('detail')}
           photo={goal.photo}
+          fade={goal.fade}
           finishBy={goal.finishBy ?? undefined}
           save={({ shot, watchers: _, daily: __, ...fields }) =>
             save(
@@ -1285,11 +1286,12 @@ function GoalForm({
   target?: string;
   color: GoalColor;
   photo?: PhotoSource;
+  fade?: boolean;
   finishBy?: string;
   save: (fields: Omit<GoalFields, 'photo'> & { shot?: Shot; watchers: Watchers }) => void;
 }) {
   const [watchers, setWatchers] = useState<Watchers>({ pals: [], groups: [] });
-  const background = useBackground(initial.photo);
+  const background = useBackground(initial.photo, 'card', initial.fade);
   const [finishBy, setFinishBy] = useState(initial.finishBy);
   const [daily, setDaily] = useState(!!initial.daily);
   const [title, setTitle] = useState(initial.title);
@@ -1335,7 +1337,7 @@ function GoalForm({
         primary
         label={exists ? 'Save changes' : 'Create goal'}
         disabled={busy || !title.trim()}
-        onPress={() => save({ title: title.trim(), target: target.trim(), color, daily, finishBy: finishBy ?? null, shot: background.photo && { ...background.photo, frame: 'card' }, watchers })}
+        onPress={() => save({ title: title.trim(), target: target.trim(), color, daily, fade: background.fade, finishBy: finishBy ?? null, shot: background.photo && { ...background.photo, frame: 'card' }, watchers })}
       />
     </Page>
   );

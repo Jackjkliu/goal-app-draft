@@ -56,6 +56,8 @@ export const photo = {
   veil: '#12110FA3',
   shade: ['#12110F05', '#12110F50', '#12110FF5'] as const,
   scrim: '#12110F80',
+  // Around text on a photo that isn't darkened.
+  edge: '#12110FCC',
   pine: '#203B35',
   hill: '#487062',
   mist: '#AEC5AE',

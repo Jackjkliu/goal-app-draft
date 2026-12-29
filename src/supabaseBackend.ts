@@ -120,7 +120,7 @@ export function supabaseBackend(
       const [goals, people, weeks, pals, social, notices, kept, known, codes] = await Promise.all([
         db
           .from('goals')
-          .select('id, title, target, color, photo, owner, entries(week_start, text, met, next, photo, entry_reactions(person, kind)), goal_shares(pal), finish_by, daily, goal_days(day, note, shared, run), ideas_open, goal_ideas(id, person, text, created_at, idea_votes(person))')
+          .select('id, title, target, color, photo, owner, entries(week_start, text, met, next, photo, entry_reactions(person, kind)), goal_shares(pal), finish_by, photo_fade, daily, goal_days(day, note, shared, run), ideas_open, goal_ideas(id, person, text, created_at, idea_votes(person))')
           .order('created_at'),
         db.from('profiles').select('id, username, avatar, cover').order('username'),
         db.from('active_weeks').select('week_start, was_shared, was_private').order('week_start', { ascending: false }),
@@ -184,6 +184,7 @@ export function supabaseBackend(
           target: g.target,
           color: g.color,
           photo: photo(g.photo),
+          fade: g.photo_fade,
           mine: g.owner === who.id,
           direct: g.owner !== who.id && g.goal_shares.some((share) => share.pal === who.id),
           owner: names.get(g.owner) ?? '',
@@ -209,15 +210,15 @@ export function supabaseBackend(
         })),
       };
     },
-    async addGoal({ finishBy, ...fields }) {
+    async addGoal({ finishBy, fade, ...fields }) {
       const id = randomId();
-      const { error } = await db.from('goals').insert({ id, ...fields, finish_by: finishBy });
+      const { error } = await db.from('goals').insert({ id, ...fields, finish_by: finishBy, photo_fade: fade });
       if (error) throw error;
       return id;
     },
-    // An undefined finishBy leaves the date as it was.
-    async editGoal(goal, { finishBy, ...fields }) {
-      const { error } = await db.from('goals').update({ ...fields, finish_by: finishBy }).eq('id', goal);
+    // An undefined finishBy or fade stays as it was.
+    async editGoal(goal, { finishBy, fade, ...fields }) {
+      const { error } = await db.from('goals').update({ ...fields, finish_by: finishBy, photo_fade: fade }).eq('id', goal);
       if (error) throw error;
     },
     async checkIn(goal, { week, ...entry }) {

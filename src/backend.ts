@@ -35,6 +35,8 @@ export type SharedGoal = {
   target: string;
   color: string;
   photo?: Photo;
+  // False when the photo isn't darkened behind the text.
+  fade?: boolean;
   mine: boolean;
   // Someone else's goal, shared with you and not only seen through a group.
   direct?: boolean;
@@ -54,9 +56,9 @@ export type SharedGoal = {
   ideas?: { id: string; person: string; text: string; votes: string[] }[];
 };
 export type ChatTurn = { role: 'user' | 'assistant'; content: string };
-export type GoalFields = { title: string; target: string; color: string; photo?: string | null; finishBy?: string | null; daily?: boolean };
+export type GoalFields = { title: string; target: string; color: string; photo?: string | null; finishBy?: string | null; daily?: boolean; fade?: boolean };
 // The photo is a saved file, or null for none.
-export type GroupFields = { name: string; description: string; prize: string; color: string; photo: string | null };
+export type GroupFields = { name: string; description: string; prize: string; color: string; photo: string | null; fade: boolean };
 export type Home = {
   goals: SharedGoal[];
   pals: { id: string; name: string }[];

@@ -1,3 +1,4 @@
+import { createContext, useContext } from 'react';
 import { Image, StyleSheet } from 'react-native';
 import Svg, { Circle, Path, Rect, G } from 'react-native-svg';
 import type { Picture } from './data';
@@ -13,6 +14,8 @@ const icons = {
   stack: 'M2 8l10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5',
   lock: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 15v2',
   people: 'M15 21v-2a6 6 0 0 0-12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4q6 4 0 7m0 3q5 1 4 7',
+  group:
+    'M15.5 9a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M6 20.5a6 6 0 0 1 12 0M5.5 11.5a2.5 2.5 0 1 1 .5-5M1 18a5 5 0 0 1 3-3.6M18.5 11.5a2.5 2.5 0 1 0-.5-5M23 18a5 5 0 0 0-3-3.6',
   back: 'M20 12H4m7-7-7 7 7 7',
   right: 'M9 5l7 7-7 7',
   check: 'M3 12l6 6L21 5',
@@ -22,9 +25,14 @@ const icons = {
   photo: 'M3 4h18v16H3zM3 17l5-5 4 4 4-6 5 7M9 8a1 1 0 1 1-2 0 1 1 0 1 1 2 0',
 };
 export type SymbolName = keyof typeof icons;
+// True for text and icons right on top of a photo, which then get a dark edge to stay readable.
+export const OnPhoto = createContext(false);
+
 export function Icon({ name, color, n = 22 }: { name: SymbolName; color: string; n?: number }) {
+  const edged = useContext(OnPhoto);
   return (
     <Svg width={n} height={n} viewBox="0 0 24 24">
+      {edged && <Path d={icons[name]} stroke={p.edge} strokeWidth={4.5} strokeLinecap="round" strokeLinejoin="round" fill="none" />}
       <Path
         d={icons[name]}
         stroke={color}

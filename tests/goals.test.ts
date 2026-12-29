@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { getDraftData, newGoal } from '../src/data.ts';
-import { groupConflict, privateGoal, saveEntry, streak, toggle } from '../src/goalRules.ts';
+import { groupConflict, privateGoal, saveEntry, streak, toggle, shortNames } from '../src/goalRules.ts';
 import { visibleTo } from '../src/rules.ts';
 const { goals } = getDraftData('My goal');
 const entry = { week: 0, met: false, text: 'I tried', next: 'Try again' };
@@ -31,4 +31,10 @@ test('streaks count distinct consecutive weeks by audience, independent of targe
   assert.equal(streak(cards, true), 4);
   assert.equal(streak(cards, false), 3);
   assert.equal(streak([saveEntry(newGoal('a', 'a'), { ...entry, week: 2 })], true), 0);
+});
+
+test('a long list of names ends in a count', () => {
+  assert.equal(shortNames([]), '');
+  assert.equal(shortNames(['Ana', 'Bo', 'Cy', 'Di']), 'Ana, Bo, Cy, Di');
+  assert.equal(shortNames(['Ana', 'Bo', 'Cy', 'Di', 'Ed']), 'Ana, Bo, Cy, +2 others');
 });

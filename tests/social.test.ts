@@ -46,7 +46,7 @@ beforeEach(async () => {
 test('an invited pal sees the group’s name, and nothing inside until they accept', async () => {
   const before = await groups(ian);
   assert.deepEqual(before.groups, []);
-  assert.deepEqual(before.invites, [{ id: group, name: 'Small Steps', description: '', color: 'moss', photo: null, from: 'June', members: 1 }]);
+  assert.deepEqual(before.invites, [{ id: group, name: 'Small Steps', description: '', color: 'moss', photo: null, fade: true, from: 'June', members: 1 }]);
   assert.equal((await as(ian, 'select * from group_members')).length, 0);
   await answer(ian);
   assert.equal((await groups(ian)).groups[0].members.length, 2);
@@ -361,6 +361,7 @@ test('a deleted goal’s weeks stay with the streak it counted toward', async ()
 test('members share a group’s look, and nobody can borrow a photo to open it', async () => {
   const mine = (who: string, n: number) => `${who}/${id(n)}.jpg`;
   const look = (who: string, more: string) => as(who, `select edit_group($1, 'Small Steps', 'Pancakes'${more})`, [group]);
+  const fade = async () => (await groups(june)).groups[0].fade;
   const opens = async (who: string, file: string) =>
     (await as<{ ok: boolean }>(who, 'select private.photo_shown_to_me($1) as ok', [file]))[0].ok;
   const now = async () =>
@@ -371,6 +372,11 @@ test('members share a group’s look, and nobody can borrow a photo to open it',
   await as(ian, 'select answer_group_invite($1, true, $2)', [group, week]);
   await look(ian, '');
   assert.deepEqual(await now(), { description: 'Tiny wins', color: '#123456', photo: mine(june, 8) });
+  // The fade can be turned off, and stays off when the older app saves.
+  assert.equal(await fade(), true);
+  await look(ian, ', fade => false');
+  await look(ian, '');
+  assert.equal(await fade(), false);
   // Ian can keep June's photo, but not point at another of her files.
   await look(ian, `, 'Small wins', 'sky', '${mine(june, 8)}'`);
   await assert.rejects(look(ian, `, '', 'sky', '${mine(june, 9)}'`), /Not your photo/);

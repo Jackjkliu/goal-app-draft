@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useContext, useEffect } from 'react';
 import Animated, {
   FadeIn,
   ReduceMotion,
@@ -8,6 +8,7 @@ import Animated, {
   withSequence,
 } from 'react-native-reanimated';
 import {
+  type TextStyle,
   Pressable as NativePressable,
   type PressableProps,
   type StyleProp,
@@ -23,8 +24,14 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useType } from './fonts';
-import { usePalette, space as s, size, radius } from './theme';
-import { Icon, type SymbolName } from './Artwork';
+import { photo, usePalette, space as s, size, radius } from './theme';
+import { Icon, OnPhoto, type SymbolName } from './Artwork';
+
+// A dark outline for text on a photo. Browsers can layer shadows, which keeps small text crisp.
+const textEdge: TextStyle =
+  Platform.OS === 'web'
+    ? ({ textShadow: `0 0 1px ${photo.edge}, 0 0 2px ${photo.edge}, 0 0 3px ${photo.edge}, 0 1px 8px ${photo.edge}` } as TextStyle)
+    : { textShadowColor: photo.edge, textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 3 };
 
 const AnimatedPress = Animated.createAnimatedComponent(NativePressable);
 export const fadeIn = () => FadeIn.duration(210).reduceMotion(ReduceMotion.Never);
@@ -94,18 +101,22 @@ export function Label({
 }) {
   const c = usePalette(),
     f = useType();
+  const edged = useContext(OnPhoto);
   const serif = kind !== 'body' && kind !== 'label';
   return (
     <Text
       numberOfLines={lines}
-      style={{
-        fontFamily: serif ? f.serif : f.sans,
-        color: color ?? c.text,
-        fontSize: size[kind],
-        fontVariant: serif ? undefined : ['tabular-nums'],
-        lineHeight: Math.ceil(size[kind] * 1.28),
-        flexShrink: 1,
-      }}
+      style={[
+        {
+          fontFamily: serif ? f.serif : f.sans,
+          color: color ?? c.text,
+          fontSize: size[kind],
+          fontVariant: serif ? undefined : ['tabular-nums'],
+          lineHeight: Math.ceil(size[kind] * 1.28),
+          flexShrink: 1,
+        },
+        edged && textEdge,
+      ]}
     >
       {children}
     </Text>
