@@ -4,20 +4,22 @@ import { useType } from './fonts';
 import { radius, size, space as s, usePalette } from './theme';
 import { Button, Label } from './ui';
 
-export function InviteLink({ link }: { link: string }) {
+// With a message, the whole message is what gets sent.
+export function InviteLink({ link, message }: { link: string; message?: string }) {
+  const text = message ?? link;
   const [copied, setCopied] = useState(false);
   const c = usePalette(),
     f = useType();
   async function copy() {
     try {
-      if (navigator.clipboard) await navigator.clipboard.writeText(link);
+      if (navigator.clipboard) await navigator.clipboard.writeText(text);
       else {
         const input = document.createElement('textarea');
-        input.value = link;
+        input.value = text;
         document.body.appendChild(input);
         try {
           input.select();
-          input.setSelectionRange(0, link.length);
+          input.setSelectionRange(0, text.length);
           if (!document.execCommand('copy')) return;
         } finally {
           input.remove();
@@ -28,6 +30,19 @@ export function InviteLink({ link }: { link: string }) {
       setCopied(false);
     }
   }
+  // The share sheet needs https. Plain http previews open Messages instead.
+  async function send() {
+    if (!navigator.share) {
+      location.href = 'sms:?&body=' + encodeURIComponent(text);
+      return;
+    }
+    try {
+      await navigator.share({ text });
+    } catch {
+      // Closing the share sheet lands here too, and the message is still on screen.
+    }
+  }
+  const canSend = Platform.OS === 'web' && !!message && (!!navigator.share || /iPhone/.test(navigator.userAgent));
   return (
     <>
       <Text
@@ -41,13 +56,20 @@ export function InviteLink({ link }: { link: string }) {
           borderRadius: radius.input,
         }}
       >
-        {link}
+        {text}
       </Text>
       {Platform.OS === 'web' && (
-        <Button primary label={copied ? 'Copied' : 'Copy link'} onPress={copy} />
+        <>
+          {canSend && <Button primary label="Send invite" onPress={send} />}
+          <Button
+            primary={!canSend}
+            label={copied ? 'Copied' : message ? 'Copy message' : 'Copy link'}
+            onPress={copy}
+          />
+        </>
       )}
       <Label kind="label" color={c.muted}>
-        You can also press and hold the link to copy it.
+        You can also press and hold the text to copy it.
       </Label>
     </>
   );

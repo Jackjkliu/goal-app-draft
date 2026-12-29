@@ -5,7 +5,7 @@ import type { Backend, CheckIn, Home, SharedGoal } from './backend';
 import { practicing } from './connect';
 import { Icon } from './Artwork';
 import { InviteLink } from './InviteLink';
-import { inviteLink } from './joinRules';
+import { inviteLink, inviteMessage } from './joinRules';
 import { goals as colors, radius, space as s, usePalette } from './theme';
 import { useAction } from './useAction';
 import { Button, Field, Label, Page, Pressable, TabTitle, fadeIn, ui } from './ui';
@@ -19,14 +19,12 @@ export function Together({
   username,
   joined,
   note,
-  signOut,
 }: {
   backend: Backend;
   username: string;
   joined?: string;
-  // Something the sign-in screens still need to say.
+  // Something the joining screens still need to say.
   note?: string;
-  signOut: () => void;
 }) {
   const c = usePalette();
   const { run, busy, message, setMessage } = useAction();
@@ -80,8 +78,8 @@ export function Together({
       <Page title="Invite a friend" back={() => go('list')}>
         {link && (
           <>
-            <Label color={c.muted}>Send this to one person. It works once and expires in 7 days.</Label>
-            <InviteLink link={link} />
+            <Label color={c.muted}>Send this to one friend. They tap the link, pick a name and you’re pals. It works once and expires in 7 days.</Label>
+            <InviteLink link={link} message={inviteMessage(username, link)} />
           </>
         )}
         {practicing && (
@@ -201,7 +199,7 @@ export function Together({
         {home && <Button compact primary icon="add" label="Add goal" onPress={() => go('new')} />}
       </View>
       <Animated.ScrollView contentContainerStyle={ui.content}>
-        {joined && <Label color={c.success}>You and {joined} are pals</Label>}
+        {home?.pals.some((pal) => pal.name === joined) && <Label color={c.success}>You and {joined} are pals</Label>}
         {note && (
           <View accessibilityRole="alert">
             <Label>{note}</Label>
@@ -242,10 +240,10 @@ export function Together({
               })
             }
           />
-          <Button label="Sign out" disabled={busy} onPress={signOut} />
           <Label kind="label" color={c.muted}>
-            Signed in as {username}
-            {practicing ? '. Practice mode, saved only in this browser tab.' : ''}
+            {practicing
+              ? 'You’re ' + username + '. Practice mode, saved only in this browser tab.'
+              : 'You’re ' + username + '. Your account is kept in this browser. Clearing its website data removes your access.'}
           </Label>
         </View>
       </Animated.ScrollView>

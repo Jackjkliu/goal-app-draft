@@ -2,25 +2,16 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { practice, type Me } from './backend';
+import type { Me } from './backend';
 import { connect, practicing } from './connect';
 import { FontContext, useAppFonts } from './fonts';
-import {
-  cleanCode,
-  cleanEmail,
-  cleanName,
-  nameProblem,
-  nextStep,
-  readInvite,
-  type Step,
-} from './joinRules';
+import { cleanName, nameProblem, nextStep, readInvite } from './joinRules';
 import { space as s, usePalette } from './theme';
 import { Together } from './Together';
 import { useAction } from './useAction';
 import { Button, Field, Label, fadeIn, ui } from './ui';
 
-// Safari may reload this tab while someone reads the code in their email app.
-type Progress = { invite?: string; email?: string };
+// Keeps the invite if Safari reloads this tab.
 const key = 'goal-app.join.v1';
 
 export function Join() {
@@ -38,7 +29,7 @@ export function Join() {
 function Unavailable() {
   return (
     <Screen id="web" title="Open this in Safari">
-      <Label>Sign-in only works in the browser for now.</Label>
+      <Label>Joining only works in the browser for now.</Label>
     </Screen>
   );
 }
@@ -74,43 +65,29 @@ function Screen({ id, title, children }: { id: string; title: string; children: 
 function Flow() {
   const c = usePalette();
   const [backend] = useState(connect);
-  const [progress, setProgress] = useState<Progress>(() => {
-    const invite = readInvite(location.hash);
-    const saved: Progress = JSON.parse(sessionStorage.getItem(key) ?? '{}');
-    return invite ? { ...saved, invite } : saved;
-  });
+  const [invite] = useState(() => readInvite(location.hash) ?? sessionStorage.getItem(key) ?? undefined);
   const [me, setMe] = useState<Me | null>();
   const [inviter, setInviter] = useState<string | null>();
   const [text, setText] = useState('');
   const [joined, setJoined] = useState<string>();
   const { run, busy, message, setMessage } = useAction();
-  const [wait, setWait] = useState(0);
 
-  function keep(next: Progress) {
-    sessionStorage.setItem(key, JSON.stringify(next));
-    setProgress(next);
-  }
   const load = () =>
     run(async () => {
       const [who, from] = await Promise.all([
         backend.me(),
-        progress.invite ? backend.inviter(progress.invite) : null,
+        invite ? backend.inviter(invite) : null,
       ]);
       setInviter(from);
       setMe(who);
     });
 
   useEffect(() => {
-    sessionStorage.setItem(key, JSON.stringify(progress));
+    if (invite) sessionStorage.setItem(key, invite);
     // Keep the secret out of the address bar, history and screenshots.
     if (location.hash) history.replaceState(history.state, '', location.pathname + location.search);
     void load();
   }, []);
-  useEffect(() => {
-    if (!wait) return;
-    const timer = setTimeout(() => setWait(wait - 1), 1000);
-    return () => clearTimeout(timer);
-  }, [wait]);
 
   const notice = message && (
     <View accessibilityRole="alert">
@@ -125,150 +102,62 @@ function Flow() {
       </Screen>
     ) : null;
 
-  const step: Step = nextStep({
-    signedIn: !!me,
-    codeSent: !!progress.email,
-    username: me?.username,
-    inviter,
-  });
-  const email = cleanEmail(text);
+  const step = nextStep({ username: me?.username, inviter });
   const name = cleanName(text);
   const problem = name ? nameProblem(name) : null;
 
-  const send = (to: string) =>
-    run(async () => {
-      // A dead invite can't create an account, so only pass on one that works.
-      const result = await backend.sendCode(to, inviter ? progress.invite : undefined);
-      if (result === 'uninvited') {
-        setMessage('We couldn’t find an account for that email. Joining needs a working invite link.');
-        return;
-      }
-      if (result === 'wait') {
-        setMessage('Too many codes were requested. Wait a minute, then try again.');
-        return;
-      }
-      keep({ ...progress, email: to });
-      setText('');
-      setWait(60);
-    });
-  const verify = () =>
-    run(async () => {
-      if (!(await backend.verify(progress.email!, text))) {
-        setMessage('That code didn’t work. Check it, or send a new one.');
-        return;
-      }
-      setText('');
-      setMe(await backend.me());
-    });
-  const saveName = () =>
-    run(async () => {
-      await backend.saveName(name);
-      setText('');
-      setMe(await backend.me());
-    });
   function finishInvite() {
+    sessionStorage.removeItem(key);
     setInviter(null);
-    keep({ email: progress.email });
   }
+  const join = () =>
+    run(async () => {
+      const worked = await backend.join(invite!, name);
+      // Also covers an earlier try that worked but whose reply was lost.
+      const who = await backend.me();
+      if (who) setJoined(inviter!);
+      else if (!worked) setMessage('This invite was just used or has expired. Ask your friend for a new one.');
+      finishInvite();
+      setMe(who);
+    });
   const accept = () =>
     run(async () => {
-      if (await backend.accept(progress.invite!)) setJoined(inviter!);
+      if (await backend.accept(invite!)) setJoined(inviter!);
       else setMessage('This invite is no longer valid. Ask your friend for a new link.');
       finishInvite();
     });
 
-  const practiceNote = practicing && (
-    <Label kind="label" color={c.muted}>
-      Practice mode. No email is sent, and nothing leaves this browser tab.
-    </Label>
-  );
-
-  if (step === 'email')
+  if (step === 'closed')
     return (
-      <Screen id={step} title={inviter ? inviter + ' invited you' : 'Sign in'}>
-        <Label color={c.muted}>
-          {inviter
-            ? 'Keep each other going on the goals you choose to share.'
-            : progress.invite
-              ? 'This invite link has expired or was already used. Ask your friend for a new one. If you already have an account, you can still sign in.'
-              : 'New here? Open the invite link a friend sent you.'}
-        </Label>
-        <Field
-          label="Email"
-          value={text}
-          set={setText}
-          placeholder="you@example.com"
-          max={254}
-          multi={false}
-          input={{
-            keyboardType: 'email-address',
-            autoComplete: 'email',
-            autoCapitalize: 'none',
-            autoCorrect: false,
-            onSubmitEditing: () => email && send(email),
-          }}
-        />
-        <Button primary label="Send code" disabled={!email || busy} onPress={() => email && send(email)} />
-        {notice}
-        {practiceNote}
-      </Screen>
-    );
-  if (step === 'code')
-    return (
-      <Screen id={step} title="Enter your code">
-        <Label color={c.muted}>We sent a 6-digit code to {progress.email}.</Label>
-        <Field
-          label="Code"
-          value={text}
-          set={(value) => setText(cleanCode(value))}
-          placeholder="6 digits"
-          max={12}
-          multi={false}
-          input={{
-            inputMode: 'numeric',
-            autoComplete: 'one-time-code',
-            onSubmitEditing: () => text.length === 6 && verify(),
-          }}
-        />
-        <Button primary label="Continue" disabled={text.length !== 6 || busy} onPress={verify} />
-        {notice}
-        <View style={ui.wrap}>
-          <Button
-            label={wait ? 'New code in ' + wait + 's' : 'Send a new code'}
-            disabled={!!wait || busy}
-            onPress={() => send(progress.email!)}
-          />
-          <Button
-            label="Change email"
-            disabled={busy}
-            onPress={() => {
-              setText('');
-              setMessage(undefined);
-              keep({ invite: progress.invite });
-            }}
-          />
-        </View>
-        {practiceNote}
+      <Screen id={step} title="You need an invite">
+        {notice || (
+          <Label color={c.muted}>
+            {invite
+              ? 'This invite has expired or was already used. Ask your friend for a new one.'
+              : 'Ask a friend for an invite, then tap the link in their message.'}
+          </Label>
+        )}
         {practicing && (
           <Label kind="label" color={c.muted}>
-            Use {practice.code} as the code.
+            Practice mode. Add #practice to the end of this address to try an invite.
           </Label>
         )}
       </Screen>
     );
-  if (step === 'name')
+  if (step === 'join')
     return (
-      <Screen id={step} title="What should friends call you?">
+      <Screen id={step} title={inviter + ' invited you'}>
+        <Label color={c.muted}>Keep each other going on the goals you choose to share.</Label>
         <Field
-          label="Name"
+          label="Your name"
           value={text}
           set={setText}
-          placeholder="Your name"
+          placeholder="What friends call you"
           max={40}
           multi={false}
           input={{
             autoComplete: 'nickname',
-            onSubmitEditing: () => name && !problem && saveName(),
+            onSubmitEditing: () => name && !problem && join(),
           }}
         />
         {problem && (
@@ -276,9 +165,13 @@ function Flow() {
             <Label>{problem}</Label>
           </View>
         )}
-        <Label color={c.muted}>Pals you connect with will see this name.</Label>
-        <Button primary label="Continue" disabled={!name || !!problem || busy} onPress={saveName} />
+        <Button primary label="Join" disabled={!name || !!problem || busy} onPress={join} />
         {notice}
+        {practicing && (
+          <Label kind="label" color={c.muted}>
+            Practice mode. Nothing leaves this browser tab.
+          </Label>
+        )}
       </Screen>
     );
   if (step === 'invite')
@@ -296,14 +189,6 @@ function Flow() {
       username={me!.username!}
       joined={joined}
       note={message}
-      signOut={() =>
-        run(async () => {
-          await backend.signOut();
-          keep({});
-          setJoined(undefined);
-          setMe(null);
-        })
-      }
     />
   );
 }

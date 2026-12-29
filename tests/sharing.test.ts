@@ -45,7 +45,7 @@ beforeEach(async () => {
   await db.exec('delete from auth.users');
   for (const [id, name] of [[owner, 'June'], [pal, 'Mira'], [stranger, 'Rowan']]) {
     await db.query('insert into auth.users values ($1)', [id]);
-    await as(id, 'insert into profiles (id, username) values ($1, $2)', [id, name]);
+    await db.query('insert into profiles (id, username) values ($1, $2)', [id, name]);
   }
   await as(owner, "insert into goals (id, title) values ($1, 'Learn to kayak')", [goal]);
   await as(owner, "insert into entries (goal_id, week_start, met) values ($1, '2026-12-21', true)", [goal]);
@@ -220,4 +220,59 @@ test('sharing starts from the week on the sharer’s own calendar', async () => 
 test('a pal cannot move the week sharing started', async () => {
   await share();
   await assert.rejects(as(pal, "update goal_shares set from_week = '2020-01-06'"), denied);
+});
+
+const joinAs = (user: string, token: string, name = 'New') =>
+  as(user, 'select join_with_invite($1, $2)', [token, name]);
+const newcomer = async (n: number) => {
+  const id = '00000000-0000-4000-8000-00000000010' + n;
+  await db.query('insert into auth.users values ($1)', [id]);
+  return id;
+};
+const names = async (user: string) =>
+  (await as<{ username: string }>(user, 'select username from profiles order by 1')).map((r) => r.username);
+
+test('joining with an invite saves the name and makes the pair pals', async () => {
+  const user = await newcomer(1);
+  await joinAs(user, await invite(), '李伟');
+  assert.deepEqual(await names(user), ['June', '李伟']);
+  assert.equal(await count(user, 'goals'), 0);
+});
+
+test('one invite lets in one person', async () => {
+  const [first, second] = [await newcomer(1), await newcomer(2)];
+  const token = await invite();
+  await joinAs(first, token);
+  await assert.rejects(joinAs(second, token), /no longer valid/);
+  assert.deepEqual(await names(second), []);
+});
+
+test('a refused name leaves the invite usable', async () => {
+  const user = await newcomer(1);
+  const token = await invite();
+  await assert.rejects(joinAs(user, token, '  '), /check constraint/);
+  await joinAs(user, token);
+  assert.equal((await names(user)).length, 2);
+});
+
+test('nobody gets in around the invite', async () => {
+  const user = await newcomer(1);
+  await assert.rejects(as(user, "insert into profiles (id, username) values ($1, 'Me')", [user]), denied);
+  await assert.rejects(joinAs(user, 'guess'), /no longer valid/);
+  await assert.rejects(as(null, "select join_with_invite('x', 'Me')"), denied);
+  await assert.rejects(as(user, 'select create_invite()'), /foreign key/);
+  await assert.rejects(as(user, "insert into goals (title) values ('Mine')"), /foreign key|row-level security/);
+  const token = await invite();
+  await db.query("update invites set expires_at = now() - interval '1 minute'");
+  await assert.rejects(joinAs(user, token), /no longer valid/);
+});
+
+test('an owner-made starter invite lets someone in without a pal', async () => {
+  const user = await newcomer(1);
+  await db.query("insert into invites (inviter, token_hash) values (null, sha256(convert_to('start', 'UTF8')))");
+  const peek = await as<{ name: string }>(null, "select peek_invite('start') as name");
+  assert.equal(peek[0].name, 'Goal app');
+  await joinAs(user, 'start');
+  assert.deepEqual(await names(user), ['New']);
+  await assert.rejects(joinAs(await newcomer(2), 'start'), /no longer valid/);
 });

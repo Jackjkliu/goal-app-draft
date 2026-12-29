@@ -40,7 +40,7 @@ const session = {
   refresh_token: 'r',
   token_type: 'bearer',
   expires_in: 3600,
-  user: { id, email: 'june@example.com', aud: 'authenticated' },
+  user: { id, aud: 'authenticated', is_anonymous: true },
 };
 
 test('only keys that obey the database rules are accepted', () => {
@@ -51,42 +51,44 @@ test('only keys that obey the database rules are accepted', () => {
   assert.throws(() => supabaseBackend('https://project.example', 'sb_secret_abc'), /never a secret/);
 });
 
-test('an account is only requested with an invite', async () => {
-  const { backend, sent } = setup({ '/auth/v1/otp': {} });
-  assert.equal(await backend.sendCode('june@example.com', 'secret'), 'sent');
-  assert.equal(await backend.sendCode('june@example.com'), 'sent');
-  assert.equal(sent[0].body.create_user, true);
-  assert.deepEqual(sent[0].body.data, { invite: 'secret' });
-  assert.equal(sent[1].body.create_user, false);
-});
+const signup = 'POST /auth/v1/signup';
+const joining = '/rest/v1/rpc/join_with_invite';
 
-test('refusals and rate limits are told apart from failures', async () => {
-  const reply = (status: number, code: string) =>
-    setup({ '/auth/v1/otp': { status, body: { code, message: code } } }).backend.sendCode('a@example.com', 'x');
-  assert.equal(await reply(403, 'hook'), 'uninvited');
-  assert.equal(await reply(422, 'otp_disabled'), 'uninvited');
-  assert.equal(await reply(429, 'over_email_send_rate_limit'), 'wait');
-  await assert.rejects(reply(500, 'unexpected_failure'));
-});
-
-test('a code signs in, then a name is saved', async () => {
+test('joining makes an account with the invite, without an email', async () => {
   const { backend, sent } = setup({
-    '/auth/v1/verify': { body: session },
-    'GET /rest/v1/profiles': { body: [] },
-    'POST /rest/v1/profiles': { status: 201 },
+    [signup]: { body: session },
+    [joining]: { status: 204 },
+    'GET /rest/v1/profiles': { body: [{ username: 'June' }] },
   });
   assert.equal(await backend.me(), null);
-  assert.equal(await backend.verify('june@example.com', '246810'), true);
-  assert.deepEqual(await backend.me(), { email: 'june@example.com', username: undefined });
-  await backend.saveName('June');
-  assert.deepEqual(sent.at(-1)!.body, { id, username: 'June' });
+  assert.equal(await backend.join('secret', 'June'), true);
+  assert.deepEqual(sent[0].body.data, { invite: 'secret' });
+  assert.equal(sent[0].body.email, undefined);
+  assert.deepEqual(sent[1].body, { token: 'secret', name: 'June' });
+  assert.deepEqual(await backend.me(), { username: 'June' });
 });
 
-test('a wrong code is an answer, not a crash', async () => {
-  const { backend } = setup({
-    '/auth/v1/verify': { status: 403, body: { code: 'otp_expired', message: 'expired' } },
+test('a used invite is an answer, and other failures are errors', async () => {
+  const reply = (status: number, code: string) =>
+    setup({ [signup]: { status, body: { code, message: code } } }).backend.join('x', 'June');
+  assert.equal(await reply(403, 'hook'), false);
+  await assert.rejects(reply(422, 'anonymous_provider_disabled'));
+  await assert.rejects(reply(429, 'over_request_rate_limit'));
+  await assert.rejects(reply(500, 'unexpected_failure'));
+  const raced = setup({
+    [signup]: { body: session },
+    [joining]: { status: 400, body: { code: 'P0001', message: 'no longer valid' } },
   });
-  assert.equal(await backend.verify('june@example.com', '111111'), false);
+  assert.equal(await raced.backend.join('x', 'June'), false);
+});
+
+test('trying again after a dropped connection reuses the same account', async () => {
+  const replies: Record<string, Reply> = { [signup]: { body: session }, [joining]: { status: 500 } };
+  const { backend, sent } = setup(replies);
+  await assert.rejects(backend.join('x', 'June'));
+  replies[joining] = { status: 204 };
+  assert.equal(await backend.join('x', 'June'), true);
+  assert.equal(sent.filter((r) => r.path === '/auth/v1/signup').length, 1);
 });
 
 test('invites report who sent them and whether they still work', async () => {
@@ -104,7 +106,8 @@ test('home separates your goals from the ones pals share', async () => {
   const mira = '00000000-0000-4000-8000-000000000002';
   const row = { target: 'First step', entries: [], goal_shares: [{ pal: mira }] };
   const { backend } = setup({
-    '/auth/v1/verify': { body: session },
+    [signup]: { body: session },
+    [joining]: { status: 204 },
     'GET /rest/v1/profiles': { body: [{ id, username: 'June' }, { id: mira, username: 'Mira' }] },
     'GET /rest/v1/goals': {
       body: [
@@ -123,7 +126,7 @@ test('home separates your goals from the ones pals share', async () => {
     },
   });
   await assert.rejects(backend.home());
-  await backend.verify('june@example.com', '246810');
+  await backend.join('x', 'June');
   const { goals, pals } = await backend.home();
   assert.deepEqual(pals, [{ id: mira, name: 'Mira' }]);
   assert.deepEqual(goals.map((g) => [g.title, g.mine, g.owner, g.sharedWith]), [

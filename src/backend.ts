@@ -1,4 +1,4 @@
-export type Me = { email: string; username?: string };
+export type Me = { username: string };
 // A week is the Monday it starts on, as YYYY-MM-DD.
 export type CheckIn = { week: string; text: string; met: boolean; next: string };
 export type SharedGoal = {
@@ -16,16 +16,15 @@ export type Home = { goals: SharedGoal[]; pals: { id: string; name: string }[] }
 
 // Everything the signed-in screens need from a server.
 export type Backend = {
+  // Null until this device has joined with an invite.
   me(): Promise<Me | null>;
-  // 'uninvited' means there's no account and no working invite to make one.
-  sendCode(email: string, invite?: string): Promise<'sent' | 'uninvited' | 'wait'>;
-  verify(email: string, code: string): Promise<boolean>;
-  saveName(username: string): Promise<void>;
   // Who sent an invite, or null once it's used, expired or revoked.
   inviter(token: string): Promise<string | null>;
+  // Uses the invite, saves the name and makes the pair pals, or does none of it.
+  join(token: string, username: string): Promise<boolean>;
+  // For someone who already joined.
   accept(token: string): Promise<boolean>;
   createInvite(): Promise<string>;
-  signOut(): Promise<void>;
   home(): Promise<Home>;
   addGoal(title: string, target: string): Promise<void>;
   // Replaces an earlier check-in for the same week.
@@ -35,7 +34,7 @@ export type Backend = {
 };
 
 export type Box = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
-export const practice = { code: '246810', invite: 'practice', inviter: 'Mira Vale' };
+export const practice = { invite: 'practice', inviter: 'Mira Vale' };
 
 // Stands in for the server until a real one exists. Stays in this browser tab.
 export function practiceBackend(box: Box): Backend {
@@ -52,16 +51,10 @@ export function practiceBackend(box: Box): Backend {
   return {
     inviter,
     me: async () => read().me ?? null,
-    sendCode: async () => 'sent',
-    async verify(email, code) {
-      if (code !== practice.code) return false;
-      write({ me: { email } });
+    async join(token, username) {
+      if (!(await inviter(token))) return false;
+      write({ me: { username }, used: true });
       return true;
-    },
-    async saveName(username) {
-      const { me } = read();
-      if (!me) throw new Error('Not signed in');
-      write({ me: { ...me, username } });
     },
     async accept(token) {
       if (!(await inviter(token))) return false;
@@ -69,7 +62,6 @@ export function practiceBackend(box: Box): Backend {
       return true;
     },
     createInvite: async () => 'sample-' + Math.random().toString(36).slice(2, 12),
-    signOut: async () => box.removeItem(key),
     async home() {
       const { goals = [], used } = read();
       if (!used) return { goals, pals: [] };

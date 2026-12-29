@@ -1,24 +1,13 @@
 import { isOffensive } from './nameFilter.ts';
 
-export type Step = 'email' | 'code' | 'name' | 'invite' | 'done';
+export type Step = 'closed' | 'join' | 'invite' | 'home';
 
-// Which screen comes next. An invite is answered last, once there's a name to show.
-export function nextStep(at: {
-  signedIn: boolean;
-  codeSent: boolean;
-  username?: string;
-  inviter?: string | null;
-}): Step {
-  if (!at.signedIn) return at.codeSent ? 'code' : 'email';
-  if (!at.username) return 'name';
-  return at.inviter ? 'invite' : 'done';
+// Which screen to show. New people need an invite; members can still answer one.
+export function nextStep(at: { username?: string; inviter?: string | null }): Step {
+  if (!at.username) return at.inviter ? 'join' : 'closed';
+  return at.inviter ? 'invite' : 'home';
 }
 
-export function cleanEmail(text: string) {
-  const email = text.trim().toLowerCase();
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null;
-}
-export const cleanCode = (text: string) => text.replace(/\D/g, '').slice(0, 6);
 export const cleanName = (text: string) => text.trim().replace(/\s+/g, ' ');
 
 // The message to show when a name isn't allowed, or null when it's fine.
@@ -31,3 +20,7 @@ export function nameProblem(name: string): string | null {
 // The secret sits after # so browsers never send it to the web server.
 export const inviteLink = (origin: string, token: string) => origin + '/join#' + token;
 export const readInvite = (hash: string) => hash.replace(/^#/, '') || undefined;
+
+// What a friend receives. Change the wording here.
+export const inviteMessage = (from: string, link: string) =>
+  from + ' invited you to be goal pals. Tap to join: ' + link;

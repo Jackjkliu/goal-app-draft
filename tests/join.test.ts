@@ -1,21 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { practice, practiceBackend, type Box } from '../src/backend.ts';
-import { cleanCode, cleanEmail, inviteLink, nextStep, readInvite } from '../src/joinRules.ts';
+import { inviteLink, inviteMessage, nextStep, readInvite } from '../src/joinRules.ts';
 
-test('people sign in, pick a name, then answer their invite', () => {
-  const inviter = 'Mira';
-  assert.equal(nextStep({ signedIn: false, codeSent: false, inviter }), 'email');
-  assert.equal(nextStep({ signedIn: false, codeSent: true, inviter }), 'code');
-  assert.equal(nextStep({ signedIn: true, codeSent: true, inviter }), 'name');
-  assert.equal(nextStep({ signedIn: true, codeSent: true, username: 'June', inviter }), 'invite');
-  assert.equal(nextStep({ signedIn: true, codeSent: true, username: 'June', inviter: null }), 'done');
+test('an invite is the way in, and members can answer another one', () => {
+  assert.equal(nextStep({}), 'closed');
+  assert.equal(nextStep({ inviter: null }), 'closed');
+  assert.equal(nextStep({ inviter: 'Mira' }), 'join');
+  assert.equal(nextStep({ username: 'June', inviter: 'Mira' }), 'invite');
+  assert.equal(nextStep({ username: 'June', inviter: null }), 'home');
 });
 
-test('emails and pasted codes are tidied', () => {
-  assert.equal(cleanEmail('  June@Example.com '), 'june@example.com');
-  for (const bad of ['', 'june', 'june@example', 'a b@example.com']) assert.equal(cleanEmail(bad), null);
-  assert.equal(cleanCode(' 246 810\n'), '246810');
+test('the invite message says who it is from and ends with the link', () => {
+  const link = inviteLink('https://example.com', 'secret');
+  const message = inviteMessage('李伟', link);
+  assert.ok(message.includes('李伟') && message.endsWith(' ' + link));
 });
 
 test('the invite secret stays out of the address sent to the server', () => {
@@ -25,7 +24,7 @@ test('the invite secret stays out of the address sent to the server', () => {
   assert.equal(readInvite(''), undefined);
 });
 
-test('practice sign-in survives a reload and an invite works once', async () => {
+test('practice joining survives a reload and an invite works once', async () => {
   const saved = new Map<string, string>();
   const box: Box = {
     getItem: (key) => saved.get(key) ?? null,
@@ -33,12 +32,11 @@ test('practice sign-in survives a reload and an invite works once', async () => 
     removeItem: (key) => void saved.delete(key),
   };
   const first = practiceBackend(box);
-  assert.equal(await first.verify('june@example.com', '000000'), false);
+  assert.equal(await first.join('guess', 'June'), false);
   assert.equal(await first.me(), null);
-  assert.equal(await first.verify('june@example.com', practice.code), true);
-  await first.saveName('June');
+  assert.equal(await first.join(practice.invite, 'June'), true);
   const reloaded = practiceBackend(box);
-  assert.deepEqual(await reloaded.me(), { email: 'june@example.com', username: 'June' });
-  assert.equal(await reloaded.accept(practice.invite), true);
+  assert.deepEqual(await reloaded.me(), { username: 'June' });
+  assert.equal(await reloaded.join(practice.invite, 'Rowan'), false);
   assert.equal(await reloaded.accept(practice.invite), false);
 });
