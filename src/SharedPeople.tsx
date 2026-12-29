@@ -201,7 +201,7 @@ export function ProfileForm({
   );
 }
 
-function when(at: string) {
+export function when(at: string) {
   const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000);
   return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days + ' days ago';
 }
@@ -305,45 +305,6 @@ export function Notices({
   );
 }
 
-// One nudge you were sent, opened from its notification.
-export function NudgeNote({
-  home,
-  nudge,
-  back,
-  reply,
-}: {
-  home: Home;
-  nudge: Notice;
-  back: () => void;
-  // Missing when you aren't pals anymore.
-  reply?: () => void;
-}) {
-  const c = usePalette();
-  const name = home.people[nudge.actor]?.name ?? nudge.name;
-  return (
-    <Page title="Nudge" back={back}>
-      <Who home={home} id={nudge.actor} n={48}>
-        <View style={ui.fill}>
-          <Label kind="heading">{name}</Label>
-          <Label kind="label" color={c.muted}>
-            {when(nudge.at)}
-          </Label>
-        </View>
-      </Who>
-      <View style={[ui.panel, { backgroundColor: c.surface }]}>
-        {nudge.photo?.uri && (
-          <View style={ui.picture}>
-            <Artwork picture={nudge.photo} />
-          </View>
-        )}
-        {!!nudge.message && <Label kind="title">{nudge.message}</Label>}
-        {!!nudge.quote && <Label kind="heading">“{nudge.quote}”</Label>}
-      </View>
-      {reply && <Button primary label="Nudge back" onPress={reply} />}
-    </Page>
-  );
-}
-
 // Someone you can see: a pal, or a person in one of your groups.
 export function Profile({
   home,
@@ -355,6 +316,7 @@ export function Profile({
   ask,
   answer,
   nudge,
+  history,
   remove,
   block,
   report,
@@ -368,6 +330,7 @@ export function Profile({
   ask: () => void;
   answer: (yes: boolean) => void;
   nudge: () => void;
+  history: () => void;
   remove: () => void;
   block: () => void;
   report: () => void;
@@ -428,7 +391,12 @@ export function Profile({
           ) : (
             <Button label="Add as a pal" primary icon="add" disabled={busy} onPress={ask} />
           )}
-          {pal && <Button label={'Nudge ' + person.name} onPress={nudge} />}
+          {pal && (
+            <View style={[ui.wrap, { justifyContent: 'center' }]}>
+              <Button label={'Nudge ' + person.name} onPress={nudge} />
+              <Button label="Nudge history" onPress={history} />
+            </View>
+          )}
         </View>
       </View>
       {notice}

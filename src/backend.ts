@@ -30,6 +30,8 @@ export type Notice = {
   quote: string | null;
   photo?: Photo;
 };
+// A nudge between you and a pal. The sender is one of you.
+export type SentNudge = { id: string; sender: string; at: string; message: string; quote: string; photo?: Photo };
 export type SharedGoal = {
   id: string;
   title: string;
@@ -158,6 +160,8 @@ export type Backend = {
   }): Promise<void>;
   // False once this pal has had five from you in a day.
   nudge(pal: string, note: { message: string; quote: string; photo: string | null }): Promise<boolean>;
+  // Between you and this pal, both ways. The latest ones, newest first.
+  nudges(pal: string, count: number): Promise<SentNudge[]>;
   tickDay(goal: string, day: string, yes: boolean): Promise<void>;
   // Shows a day to the pals who can see the goal. A null note hides it again.
   shareDay(goal: string, day: string, note: string | null): Promise<void>;
@@ -222,6 +226,7 @@ export function practiceBackend(box: Box): Backend {
     dropPhotos: async () => {},
     editProfile: async ({ username }) => write({ me: { username } }),
     nudge: needsServer,
+    nudges: needsServer,
     tickDay: async () => {},
     shareDay: async () => {},
     readNotices: async () => {},

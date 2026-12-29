@@ -327,6 +327,18 @@ export function supabaseBackend(
       if (error) throw error;
       return true;
     },
+    async nudges(pal, count) {
+      // Row security keeps this to nudges you sent or received.
+      const { data, error } = await db
+        .from('nudges')
+        .select('id, sender, message, quote, photo, created_at')
+        .or(`sender.eq.${pal},recipient.eq.${pal}`)
+        .order('created_at', { ascending: false })
+        .limit(count);
+      if (error) throw error;
+      const photo = await photoLinks(data.map((n) => n.photo));
+      return data.map(({ created_at, ...n }) => ({ ...n, at: created_at, photo: photo(n.photo) }));
+    },
     async tickDay(goal, day, yes) {
       const days = db.from('goal_days');
       const { error } = await (yes

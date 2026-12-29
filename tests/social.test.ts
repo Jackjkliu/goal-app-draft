@@ -178,6 +178,11 @@ test('nudges reach that pal only, up to five a day', async () => {
   const [first] = await notices(ian);
   assert.deepEqual([first.kind, first.name, first.message, first.read], ['nudge', 'June', 'Go!', false]);
   assert.equal((await as(eunice, 'select * from nudges')).length, 0);
+  // Both can look back at it. Its time is how the app matches it to the notice.
+  for (const who of [june, ian])
+    assert.equal((await as(who, 'select * from nudges where created_at = $1', [first.at])).length, 1);
+  await as(ian, 'select clear_notices($1, false)', [first.id]);
+  assert.equal((await as(ian, 'select * from nudges')).length, 1);
   for (let i = 0; i < 4; i++) await nudge(june, ian);
   await assert.rejects(nudge(june, ian), /Daily limit/);
   await nudge(june, eunice);

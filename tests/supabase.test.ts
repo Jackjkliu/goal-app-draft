@@ -219,6 +219,14 @@ test('the daily nudge limit is an answer, not an error', async () => {
   await assert.rejects(setup({}).backend.nudge('a', note));
 });
 
+test('nudge history asks for one pal’s nudges and keeps their order', async () => {
+  const row = { id: 'n', sender: 'a', message: 'Go!', quote: '', photo: null, created_at: '2026-12-29T01:00:00.123456+00:00' };
+  const { backend } = setup({ 'GET /rest/v1/nudges': { body: [row, { ...row, id: 'm', sender: id }] } });
+  const found = await backend.nudges('a', 50);
+  assert.deepEqual(found.map((n) => [n.id, n.sender, n.at]), [['n', 'a', row.created_at], ['m', id, row.created_at]]);
+  await assert.rejects(setup({}).backend.nudges('a', 50));
+});
+
 test('the photo fade is saved with a goal, and left alone when it isn’t mentioned', async () => {
   const { backend, sent } = setup({ 'PATCH /rest/v1/goals': { status: 204 } });
   const goal = { title: 'Kayak', target: '', color: 'sky', photo: null };

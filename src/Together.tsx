@@ -24,6 +24,7 @@ import { Tabs, type Tab } from './Network';
 import { updateSeen, type Seen } from './news';
 import { Social, Switcher } from './NetworkUI';
 import { Nudge } from './Nudge';
+import { NudgeHistory } from './NudgeHistory';
 import { toJpeg } from './photos';
 import { Look, NoticeToggles, Toggle } from './Settings';
 import { GroupForm, GroupGoal, GroupList, GroupPage, GroupSettings } from './SharedGroups';
@@ -35,7 +36,8 @@ import {
   ProfileForm,
   ReportForm,
   type Prompt,
-  type Shot as ProfileShot, NudgeNote } from './SharedPeople';
+  type Shot as ProfileShot,
+} from './SharedPeople';
 import {
   Audience,
   FriendList,
@@ -64,7 +66,7 @@ type Screen =
   | 'list' | 'new' | 'edit' | 'detail' | 'check' | 'deleteGoal'
   | 'invite' | 'settings' | 'deleteAccount' | 'profile' | 'notices' | 'clearNotices'
   | 'nudge' | 'removePal' | 'group' | 'groupForm' | 'groupGoal' | 'groupSettings'
-  | 'person' | 'friends' | 'picker' | 'block' | 'report' | 'privacy' | 'recovery' | 'coach' | 'chat' | 'nudgeNote'
+  | 'person' | 'friends' | 'picker' | 'block' | 'report' | 'privacy' | 'recovery' | 'coach' | 'chat' | 'nudges'
   | 'groupGoalPage' | 'groupGoalForm';
 
 // Screens with unsaved words in them don't refresh underneath the person typing.
@@ -110,6 +112,7 @@ export function Together({
   // The link made for a group, until its settings are opened again.
   // The open group goal. Missing while a new one is being made.
   const [togetherId, setTogetherId] = useState<string>();
+  // The tapped notification, when nudges are opened from the bell.
   const [nudged, setNudged] = useState<Notice>();
   const [groupLink, setGroupLink] = useState<string>();
   // The newest message seen in each group's chat, on this device.
@@ -119,6 +122,11 @@ export function Together({
   const [palId, setPalId] = useState<string>();
   const pal = home?.pals.find((p) => p.id === palId);
   const [sent, setSent] = useState<string>();
+  const sentNote = sent && (
+    <View accessibilityLiveRegion="polite">
+      <Label color={c.success}>Your nudge is on its way to {sent}.</Label>
+    </View>
+  );
   // Shown once, right after it's made.
   const [code, setCode] = useState<string>();
   const [personId, setPersonId] = useState<string>();
@@ -199,8 +207,16 @@ export function Together({
       setTab('Me');
       return go('list');
     }
+    // Their nudges were opened from their profile, so this goes back to it.
+    if (screen === 'nudges' && origins.nudges === 'person') return leave();
     setPersonId(id);
     visit('person');
+  }
+  function openNudges(id: string, tapped?: Notice) {
+    setSent(undefined);
+    setNudged(tapped);
+    setPersonId(id);
+    visit('nudges');
   }
   function openGoal(id: string) {
     select(id);
@@ -621,6 +637,8 @@ export function Together({
             setPalId(personId);
             visit('nudge');
           }}
+          // Going back, if that's where this profile was opened from.
+          history={() => (origins.person === 'nudges' ? leave() : openNudges(personId))}
           remove={() => {
             setPalId(personId);
             visit('removePal');
@@ -1027,10 +1045,7 @@ export function Together({
           clear={() => go('clearNotices')}
           open={(n) => {
             readNotice(n.id);
-            if (n.kind === 'nudge') {
-              setNudged(n);
-              return visit('nudgeNote');
-            }
+            if (n.kind === 'nudge') return openNudges(n.actor, n);
             if (n.goal) return openGoal(n.goal);
             if (home!.groups.some((g) => g.id === n.group)) return openGroup(n.group!);
             // An invite or a request is answered in Network.
@@ -1053,18 +1068,25 @@ export function Together({
           <Button label="Clear all" disabled={busy} onPress={() => save(clearAll, 'notices')} />
         </Page>
       );
-    if (screen === 'nudgeNote' && nudged)
+    if (screen === 'nudges' && person && personId)
       return (
-        <NudgeNote
+        <NudgeHistory
+          key={personId}
           home={home!}
+          pal={personId}
           // The refreshed copy has a photo link that still works.
-          nudge={home!.notices.find((n) => n.id === nudged.id) ?? nudged}
-          back={leave}
-          reply={
-            home!.pals.some((p) => p.id === nudged.actor)
+          opened={nudged && (home!.notices.find((n) => n.id === nudged.id) ?? nudged)}
+          backend={backend}
+          notice={sentNote}
+          back={() => {
+            setSent(undefined);
+            leave();
+          }}
+          nudge={
+            home!.pals.some((p) => p.id === personId)
               ? () => {
                   setSent(undefined);
-                  setPalId(nudged.actor);
+                  setPalId(personId);
                   visit('nudge');
                 }
               : undefined
@@ -1091,7 +1113,9 @@ export function Together({
               });
               worked = true;
               setSent(pal.name);
-              show('list');
+              // The new one belongs on top, not the one that was tapped.
+              setNudged(undefined);
+              show(origins.nudge === 'nudges' ? 'nudges' : 'list');
             });
             if (full) setMessage('That’s 5 nudges to ' + pal.name + ' today. Try again tomorrow.');
             return worked;
@@ -1365,11 +1389,7 @@ export function Together({
             notice={
               <>
                 {notice}
-                {sent && (
-                  <View accessibilityLiveRegion="polite">
-                    <Label color={c.success}>Your nudge is on its way to {sent}.</Label>
-                  </View>
-                )}
+                {sentNote}
               </>
             }
             invite={() =>

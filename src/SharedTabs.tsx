@@ -245,7 +245,7 @@ export function GoalsTab({
 
 // One line per daily goal, longest run first. Only one shows at a time, and swiping up or
 // down moves to the next.
-const line = 32;
+const line = 56;
 function DailyStreaks({ home, week }: { home: Home; week: string }) {
   const c = usePalette();
   const [at, setAt] = useState(0);
@@ -257,45 +257,64 @@ function DailyStreaks({ home, week }: { home: Home; week: string }) {
     ...home.groupGoals.filter((g) => g.daily).map((g) => ({ id: g.id, title: g.title, run: groupRun(g, today, week) })),
   ].sort((a, b) => b.run - a.run);
   const shown = Math.min(at, runs.length - 1);
-  return (
-    <View style={[ui.row, { width: '100%' }]}>
-      <Icon name="flame" n={30} color={runs.length ? c.daily : c.muted} />
-      <View style={ui.fill}>
+  // Centered under the other two, until there's a fourth to sit beside it.
+  const streak = (key: string, label: string, detail: ReactNode, color: string) => (
+    <View key={key} style={[ui.row, { height: line, justifyContent: 'center' }]}>
+      <View style={{ flexShrink: 0 }}>
+        <Icon name="flame" n={30} color={color} />
+      </View>
+      <View style={{ flexShrink: 1 }}>
         <Label kind="label" color={c.muted}>
-          Daily streak{runs.length > 1 ? ` · ${shown + 1} of ${runs.length}` : ''}
+          {label}
         </Label>
-        {runs.length ? (
-          <ScrollView
-            testID="daily-streaks"
-            accessibilityLabel="Daily streaks"
-            nestedScrollEnabled
-            pagingEnabled
-            showsVerticalScrollIndicator={false}
-            scrollEventThrottle={32}
-            onScroll={(e) => setAt(Math.max(0, Math.round(e.nativeEvent.contentOffset.y / line)))}
-            style={{ height: line, flexGrow: 0 }}
-          >
-            {runs.map(({ id, title, run }) => (
-              <View key={id} style={[ui.row, { height: line }]}>
+        <View style={ui.row}>{detail}</View>
+      </View>
+    </View>
+  );
+  if (!runs.length)
+    return (
+      <View style={{ width: '100%' }}>
+        {streak('none', 'Daily streak', <Label color={c.muted}>No daily goals yet</Label>, c.muted)}
+      </View>
+    );
+  return (
+    <View style={{ width: '100%' }}>
+      <ScrollView
+        testID="daily-streaks"
+        accessibilityLabel="Daily streaks"
+        nestedScrollEnabled
+        pagingEnabled
+        showsVerticalScrollIndicator={false}
+        scrollEventThrottle={32}
+        onScroll={(e) => setAt(Math.max(0, Math.round(e.nativeEvent.contentOffset.y / line)))}
+        // The same room on both sides, so the dots don't push it off center.
+        style={{ height: line, flexGrow: 0, marginHorizontal: runs.length > 1 ? 16 : 0 }}
+      >
+        {runs.map(({ id, title, run }, i) =>
+          streak(
+            id,
+            'Daily streak' + (runs.length > 1 ? ` · ${i + 1} of ${runs.length}` : ''),
+            <>
+              <View style={{ flexShrink: 0 }}>
                 <Label kind="heading">
                   {run} {run === 1 ? 'day' : 'days'}
                 </Label>
-                <View style={ui.fill}>
-                  <Label lines={1} color={c.muted}>
-                    {title}
-                  </Label>
-                </View>
               </View>
-            ))}
-          </ScrollView>
-        ) : (
-          <View style={{ height: line, justifyContent: 'center' }}>
-            <Label color={c.muted}>No daily goals yet</Label>
-          </View>
+              <View style={{ flexShrink: 1 }}>
+                <Label lines={1} color={c.muted}>
+                  {title}
+                </Label>
+              </View>
+            </>,
+            c.daily,
+          ),
         )}
-      </View>
+      </ScrollView>
       {runs.length > 1 && (
-        <View aria-hidden style={{ gap: 4 }}>
+        <View
+          aria-hidden
+          style={{ position: 'absolute', right: 0, top: 0, bottom: 0, justifyContent: 'center', gap: 4, pointerEvents: 'none' }}
+        >
           {runs.slice(0, 6).map(({ id }, i) => (
             <View
               key={id}
