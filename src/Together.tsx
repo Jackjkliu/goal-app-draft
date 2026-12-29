@@ -12,12 +12,13 @@ import type { PhotoSource, Picture } from './data';
 import { practicing } from './connect';
 import { FirstGoal } from './FirstGoal';
 import { Photo } from './Forms';
+import { DailyPanel, DailyTag } from './DailyGoal';
 import { CardLook, FinishBy, useBackground } from './GoalLook';
 import { InviteLink } from './InviteLink';
 import { inviteLink, inviteMessage } from './joinRules';
 import { Tabs, type Tab } from './Network';
 import { updateSeen, type Seen } from './news';
-import { Social } from './NetworkUI';
+import { Social, Switcher } from './NetworkUI';
 import { Nudge } from './Nudge';
 import { toJpeg } from './photos';
 import { Look, NoticeToggles } from './Settings';
@@ -42,8 +43,9 @@ import {
   TheirGoals,
   audience,
   colorOf,
+  doneToday,
 } from './SharedTabs';
-import { cardColor, goals as colors, space as s, usePalette, usePreferences, type GoalColor } from './theme';
+import { cardColor, firstColor, space as s, usePalette, usePreferences, type GoalColor } from './theme';
 import { useAction } from './useAction';
 import { Button, Field, Label, Page, Pressable, ui } from './ui';
 import { aimFor, dayOf, finishText, mondayOf, streakRisk, targetFor } from './weeks';
@@ -199,7 +201,7 @@ export function Together({
   const [cleared, setCleared] = useState<string[]>(() => JSON.parse(box().getItem(clearedKey) ?? '[]'));
   function prompts(): Prompt[] {
     if (!home) return [];
-    const mine = home.goals.filter((g) => g.mine);
+    const mine = home.goals.filter((g) => g.mine && !g.daily);
     const list: Omit<Prompt, 'read'>[] = [];
     if (!home.recovery)
       list.push({
@@ -334,7 +336,7 @@ export function Together({
         <GoalForm
           home={home!}
           title={firstTitle}
-          color={palette[home!.goals.filter((g) => g.mine).length % palette.length]}
+          color={firstColor(username, home!.goals.filter((g) => g.mine).length)}
           busy={busy}
           notice={notice}
           back={() => {
@@ -345,7 +347,7 @@ export function Together({
             run(async () => {
               let id = '';
               await withPhotos([fields.shot], [], async ([photo]) => {
-                id = await backend.addGoal({ title: fields.title, target: fields.target, color: fields.color, finishBy: fields.finishBy, photo });
+                id = await backend.addGoal({ title: fields.title, target: fields.target, color: fields.color, finishBy: fields.finishBy, daily: fields.daily, photo });
               });
               setFirstTitle('');
               // The goal exists from here on, so a failure mustn't lead to making it twice.
@@ -366,6 +368,7 @@ export function Together({
       return (
         <GoalForm
           exists
+          daily={goal.daily}
           title={goal.title}
           target={goal.target}
           color={colorOf(goal)}
@@ -376,7 +379,7 @@ export function Together({
           back={() => go('detail')}
           photo={goal.photo}
           finishBy={goal.finishBy ?? undefined}
-          save={({ shot, watchers: _, ...fields }) =>
+          save={({ shot, watchers: _, daily: __, ...fields }) =>
             save(
               () =>
                 withPhotos([shot], [goal.photo?.path], ([photo]) =>
@@ -703,18 +706,19 @@ export function Together({
         />
       );
     if (screen === 'deleteGoal' && goal) {
-      const count = goal.checkIns.length;
+      const count = goal.daily ? (goal.days?.length ?? 0) : goal.checkIns.length;
+      const kind = goal.daily ? 'day' : 'check-in';
       const names = audience(goal, home!);
       const inGroups = home!.groups
         .filter((g) => g.members.some((m) => m.id === home!.id && !m.left && m.goal === goal.id))
         .map((g) => g.name);
-      const risk = home!.goals.filter((g) => g.mine).length === 1 && streakRisk(home!.weeks, week);
+      const risk = !goal.daily && home!.goals.filter((g) => g.mine && !g.daily).length === 1 && streakRisk(home!.weeks, week);
       return (
         <Page title="Delete goal" back={() => go('detail')}>
           <Label kind="title">Are you sure?</Label>
           <Label>
             “{goal.title}”
-            {count ? ` and ${count === 1 ? 'its check-in' : `all ${count} of its check-ins`}` : ''} will be
+            {count ? ` and ${count === 1 ? 'its ' + kind : `all ${count} of its ${kind}s`}` : ''} will be
             deleted for good. You can’t undo this.
           </Label>
           {names.length > 0 && <Label>It will also disappear for {names.join(', ')}.</Label>}
@@ -723,7 +727,7 @@ export function Together({
               You’ll need to pick another goal in {inGroups.join(', ')}. Points you’ve earned there stay.
             </Label>
           )}
-          {risk && <StreakRisk text={'This is your only goal. Without it, y' + risk.slice(1)} />}
+          {risk && <StreakRisk text={'This is your only weekly goal. Without it, y' + risk.slice(1)} />}
           {notice}
           <Button primary label="Keep goal" disabled={busy} onPress={() => go('detail')} />
           <Button
@@ -780,7 +784,10 @@ export function Together({
           )}
           <View style={ui.tight}>
             <View style={[ui.row, { borderLeftWidth: 4, borderLeftColor: cardColor(goal.color), paddingLeft: s.md }]}>
-              <Label kind="title">{goal.title}</Label>
+              <View style={ui.fill}>
+                <Label kind="title">{goal.title}</Label>
+              </View>
+              {goal.daily && <DailyTag />}
             </View>
             <Audience goal={goal} home={home!} />
             {goal.finishBy && (
@@ -789,7 +796,17 @@ export function Together({
               </Label>
             )}
           </View>
-          <View style={[ui.panel, { backgroundColor: c.surface }]}>
+          {goal.daily && (
+            <DailyPanel
+              key={'days ' + goal.id}
+              goal={goal}
+              busy={busy}
+              sharedWith={audience(goal, home!)}
+              tick={(day, yes) => act(() => backend.tickDay(goal.id, day, yes))}
+              share={(day, text) => act(() => backend.shareDay(goal.id, day, text))}
+            />
+          )}
+          {!goal.daily && <View style={[ui.panel, { backgroundColor: c.surface }]}>
             <Label color={c.muted}>This week’s target</Label>
             {targetFor(goal, week) ? (
               <Label kind="heading">{targetFor(goal, week)}</Label>
@@ -808,14 +825,16 @@ export function Together({
             {coaching && !practicing && goal.mine && !audience(goal, home!).length && (
               <Button label="Help me find a small step" onPress={() => talk(goal.id)} />
             )}
-          </View>
+          </View>}
           {notice}
           {goal.mine && (
             <View style={ui.block}>
               <Label kind="heading">Share with a pal</Label>
               <Label color={c.muted}>
                 {home!.pals.length
-                  ? 'They’ll see this goal, its target and your check-ins from this week onward. Earlier weeks stay private.'
+                  ? goal.daily
+                    ? 'They’ll see this goal and only the days you choose to share.'
+                    : 'They’ll see this goal, its target and your check-ins from this week onward. Earlier weeks stay private.'
                   : 'Invite friends first. Once someone joins, you can share this goal with them.'}
               </Label>
               {home!.pals.length > 1 && home!.pals.some((pal) => !goal.sharedWith.includes(pal.id)) && (
@@ -852,7 +871,7 @@ export function Together({
               })}
             </View>
           )}
-          {goal.mine && home!.groups.length > 0 && (
+          {goal.mine && !goal.daily && home!.groups.length > 0 && (
             <View style={ui.block}>
               <Label kind="heading">Use in a group</Label>
               <Label color={c.muted}>You compete with one goal in each group.</Label>
@@ -871,7 +890,7 @@ export function Together({
               })}
             </View>
           )}
-          {(!goal.mine || audience(goal, home!).length > 0) && (
+          {!goal.daily && (!goal.mine || audience(goal, home!).length > 0) && (
             <Ideas
               key={'ideas ' + goal.id}
               home={home!}
@@ -893,7 +912,7 @@ export function Together({
               remove={(idea) => act(() => backend.removeIdea(idea))}
             />
           )}
-          <Entries key={goal.id} home={home!} goal={goal} week={week} />
+          {!goal.daily && <Entries key={goal.id} home={home!} goal={goal} week={week} />}
           {goal.mine && <Button label="Delete goal" disabled={busy} onPress={() => go('deleteGoal')} />}
         </Page>
       );
@@ -1027,7 +1046,7 @@ export function Together({
           busy={busy}
           notice={notice}
           back={() => go(group ? 'groupSettings' : 'list')}
-          color={palette[(home!.groups.length + 1) % palette.length]}
+          color={firstColor(username, home!.groups.length + 1)}
           save={(fields, picture) =>
             save(
               () =>
@@ -1105,7 +1124,12 @@ export function Together({
       week,
       username,
       open: openGoal,
-      check: (id: string) => begin(id, 'check'),
+      check: (id: string) => {
+        const daily = home.goals.find((g) => g.id === id && g.daily);
+        if (!daily) return begin(id, 'check');
+        if (doneToday(daily)) return begin(id, 'detail');
+        void act(() => backend.tickDay(id, dayOf(new Date()), true));
+      },
       add: () => go('new'),
       settings: () => go('settings'),
     };
@@ -1242,8 +1266,6 @@ const shotOf = (image?: Picture): Shot | undefined => (image && 'uri' in image ?
 
 type FormProps = { busy: boolean; notice: ReactNode; back: () => void };
 
-const palette = Object.keys(colors) as (keyof typeof colors)[];
-
 function GoalForm({
   home,
   exists,
@@ -1257,6 +1279,7 @@ function GoalForm({
   // Set for a new goal, which can be shared right away.
   home?: Home;
   exists?: boolean;
+  daily?: boolean;
   started?: boolean;
   title: string;
   target?: string;
@@ -1268,6 +1291,7 @@ function GoalForm({
   const [watchers, setWatchers] = useState<Watchers>({ pals: [], groups: [] });
   const background = useBackground(initial.photo);
   const [finishBy, setFinishBy] = useState(initial.finishBy);
+  const [daily, setDaily] = useState(!!initial.daily);
   const [title, setTitle] = useState(initial.title);
   const [target, setTarget] = useState(initial.target ?? '');
   const [color, setColor] = useState(initial.color);
@@ -1277,27 +1301,41 @@ function GoalForm({
     <Page title={exists ? 'Edit goal' : 'Add goal'} back={back}>
       <Field label="My goal" placeholder="What do you want to achieve?" value={title} set={setTitle} />
       {!exists && (
-        <Label kind="label" color={c.muted}>
-          A goal can take as long as you need. You’ll set a small target and check in each week.
-        </Label>
+        <View style={ui.tight}>
+          {!practicing && (
+            <Switcher
+              options={['Weekly', 'Daily']}
+              value={daily ? 'Daily' : 'Weekly'}
+              select={(kind) => {
+                setDaily(kind === 'Daily');
+                setWatchers({ ...watchers, groups: [] });
+              }}
+            />
+          )}
+          <Label kind="label" color={c.muted}>
+            {daily
+              ? 'For habits. Tap once on each day you do it to build a run and earn badges. You can’t switch this later.'
+              : 'A goal can take as long as you need. You’ll set a small target and check in each week.'}
+          </Label>
+        </View>
       )}
       {!started && (
         <Field
-          label="This week’s target"
-          placeholder="What would progress look like?"
+          label={daily ? 'What makes a good day?' : 'This week’s target'}
+          placeholder={daily ? 'Ex. Stay under my calorie goal' : 'What would progress look like?'}
           value={target}
           set={setTarget}
         />
       )}
       <FinishBy value={finishBy} set={setFinishBy} />
       <CardLook title={title} color={color} setColor={setColor} background={practicing ? undefined : background} />
-      {home && <Sharing home={home} value={watchers} set={setWatchers} />}
+      {home && <Sharing daily={daily} home={home} value={watchers} set={setWatchers} />}
       {notice}
       <Button
         primary
         label={exists ? 'Save changes' : 'Create goal'}
         disabled={busy || !title.trim()}
-        onPress={() => save({ title: title.trim(), target: target.trim(), color, finishBy: finishBy ?? null, shot: background.photo && { ...background.photo, frame: 'card' }, watchers })}
+        onPress={() => save({ title: title.trim(), target: target.trim(), color, daily, finishBy: finishBy ?? null, shot: background.photo && { ...background.photo, frame: 'card' }, watchers })}
       />
     </Page>
   );

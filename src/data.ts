@@ -20,6 +20,8 @@ export type Goal = Audience & {
   target: string;
   color: GoalColor;
   finish?: string;
+  // Set for a goal that's ticked off every day.
+  daily?: { done: boolean; run: number };
   image?: Picture;
   entries: Entry[];
   updated?: number;

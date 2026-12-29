@@ -120,7 +120,7 @@ export function supabaseBackend(
       const [goals, people, weeks, pals, social, notices, kept, known, codes] = await Promise.all([
         db
           .from('goals')
-          .select('id, title, target, color, photo, owner, entries(week_start, text, met, next, photo, entry_reactions(person, kind)), goal_shares(pal), finish_by, ideas_open, goal_ideas(id, person, text, created_at, idea_votes(person))')
+          .select('id, title, target, color, photo, owner, entries(week_start, text, met, next, photo, entry_reactions(person, kind)), goal_shares(pal), finish_by, daily, goal_days(day, note, shared, run), ideas_open, goal_ideas(id, person, text, created_at, idea_votes(person))')
           .order('created_at'),
         db.from('profiles').select('id, username, avatar, cover').order('username'),
         db.from('active_weeks').select('week_start, was_shared, was_private').order('week_start', { ascending: false }),
@@ -200,6 +200,8 @@ export function supabaseBackend(
             .sort((a, b) => b.week.localeCompare(a.week)),
           sharedWith: g.owner === who.id ? g.goal_shares.map((share) => share.pal) : [],
           finishBy: g.finish_by,
+          daily: g.daily,
+          days: [...g.goal_days].sort((a, b) => b.day.localeCompare(a.day)),
           ideasOpen: g.ideas_open,
           ideas: [...g.goal_ideas]
             .sort((a, b) => a.created_at.localeCompare(b.created_at))
@@ -304,6 +306,22 @@ export function supabaseBackend(
       if (error?.code === 'P0002') return false;
       if (error) throw error;
       return true;
+    },
+    async tickDay(goal, day, yes) {
+      const days = db.from('goal_days');
+      const { error } = await (yes
+        ? days.insert({ goal_id: goal, day })
+        : days.delete().eq('goal_id', goal).eq('day', day));
+      // Already ticked, perhaps on another phone.
+      if (error && error.code !== '23505') throw error;
+    },
+    async shareDay(goal, day, note) {
+      const { error } = await db
+        .from('goal_days')
+        .update({ shared: note !== null, note: note ?? '' })
+        .eq('goal_id', goal)
+        .eq('day', day);
+      if (error) throw error;
     },
     async readNotices(id) {
       const change = db.from('notices').update({ read: true });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cardColor, contrast, goals, inkOn } from '../src/colors.ts';
+import { cardColor, contrast, faceColor, firstColor, goals, inkOn } from '../src/colors.ts';
 import { finishText } from '../src/weeks.ts';
 import { openWorld } from './world.ts';
 
@@ -40,4 +40,11 @@ test('only the owner can set a finish date', async () => {
   await as(ian, 'update goals set finish_by = null');
   const [seen] = await as<{ day: string }>(ian, 'select finish_by::text as day from goals');
   assert.equal(seen.day, '2027-03-01');
+});
+
+test('a new card never starts in its owner’s letter color', () => {
+  for (const name of ['Jack', 'J', 'Eunice', 'Ian', '🌱', '李'])
+    for (let made = 0; made < 12; made++) assert.notEqual(firstColor(name, made), faceColor(name));
+  // Six cards still use every other color.
+  assert.equal(new Set([0, 1, 2, 3, 4].map((n) => firstColor('Jack', n))).size, 5);
 });

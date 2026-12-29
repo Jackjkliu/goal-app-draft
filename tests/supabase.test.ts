@@ -111,7 +111,7 @@ test('turning off links sends a filtered delete', async () => {
 
 test('home separates your goals from the ones pals share', async () => {
   const mira = '00000000-0000-4000-8000-000000000002';
-  const row = { target: 'First step', entries: [], goal_ideas: [], goal_shares: [{ pal: mira }] };
+  const row = { target: 'First step', entries: [], goal_ideas: [], daily: false, goal_days: [], goal_shares: [{ pal: mira }] };
   const { backend, sent } = setup({
     [signup]: { body: session },
     [joining]: { status: 204 },
@@ -138,7 +138,7 @@ test('home separates your goals from the ones pals share', async () => {
             { week_start: '2026-12-28', text: 'two', met: false, next: 'y', entry_reactions: [] },
           ],
         },
-        { ...row, id: 'b', title: 'Garden', owner: mira, goal_ideas: [], goal_shares: [{ pal: id }] },
+        { ...row, id: 'b', title: 'Garden', owner: mira, goal_ideas: [], daily: false, goal_days: [], goal_shares: [{ pal: id }] },
       ],
     },
   });

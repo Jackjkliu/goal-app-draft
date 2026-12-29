@@ -1,3 +1,4 @@
+import type { GoalDay } from './days';
 import type { Group, GroupInvite } from './groupRules.ts';
 import type { Crop } from './crop.ts';
 import type { Reaction } from './rules.ts';
@@ -45,12 +46,15 @@ export type SharedGoal = {
   sharedWith: string[];
   // The day its owner wants to reach it by, as YYYY-MM-DD.
   finishBy?: string | null;
+  // Ticked off day by day, instead of a weekly check-in. Newest day first.
+  daily?: boolean;
+  days?: GoalDay[];
   // Whether the owner asked for ideas, and the ones so far, oldest first.
   ideasOpen?: boolean;
   ideas?: { id: string; person: string; text: string; votes: string[] }[];
 };
 export type ChatTurn = { role: 'user' | 'assistant'; content: string };
-export type GoalFields = { title: string; target: string; color: string; photo?: string | null; finishBy?: string | null };
+export type GoalFields = { title: string; target: string; color: string; photo?: string | null; finishBy?: string | null; daily?: boolean };
 // The photo is a saved file, or null for none.
 export type GroupFields = { name: string; description: string; prize: string; color: string; photo: string | null };
 export type Home = {
@@ -134,6 +138,9 @@ export type Backend = {
   }): Promise<void>;
   // False once this pal has had five from you in a day.
   nudge(pal: string, note: { message: string; quote: string; photo: string | null }): Promise<boolean>;
+  tickDay(goal: string, day: string, yes: boolean): Promise<void>;
+  // Shows a day to the pals who can see the goal. A null note hides it again.
+  shareDay(goal: string, day: string, note: string | null): Promise<void>;
   // Marks one as read, or all of them.
   readNotices(id?: Notice['id']): Promise<void>;
   clearNotices(newest: number, keepNudges: boolean): Promise<void>;
@@ -185,6 +192,8 @@ export function practiceBackend(box: Box): Backend {
     dropPhotos: async () => {},
     editProfile: async ({ username }) => write({ me: { username } }),
     nudge: needsServer,
+    tickDay: async () => {},
+    shareDay: async () => {},
     readNotices: async () => {},
     clearNotices: async () => {},
     createGroup: needsServer,

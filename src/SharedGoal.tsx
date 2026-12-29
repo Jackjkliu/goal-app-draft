@@ -7,7 +7,7 @@ import { responses } from './groupRules';
 import { ReactionButton } from './Groups';
 import { People } from './SharedPeople';
 import { usePalette } from './theme';
-import { Button, Label, ui } from './ui';
+import { Button, Label, fadeIn, ui } from './ui';
 import { weekLabel, weeksAgo } from './weeks';
 
 // The group you see someone's goal through, if it wasn't shared straight with you.
@@ -118,21 +118,42 @@ export function Entries({ home, goal, week }: { home: Home; goal: SharedGoal; we
 
 export type Audience = { pals: string[]; groups: string[] };
 // Who a new goal starts out shared with.
-export function Sharing({ home, value, set }: { home: Home; value: Audience; set: (next: Audience) => void }) {
+export function Sharing({
+  home,
+  value,
+  set,
+  daily,
+}: {
+  home: Home;
+  value: Audience;
+  set: (next: Audience) => void;
+  daily?: boolean;
+}) {
   const c = usePalette();
   const alone = !value.pals.length && !value.groups.length;
+  const everyone = home.pals.length > 0 && home.pals.every((pal) => value.pals.includes(pal.id));
   const toggle = (list: string[], id: string) =>
     list.includes(id) ? list.filter((other) => other !== id) : [...list, id];
   return (
     <View style={ui.block}>
       <Label kind="heading">Who can see this goal?</Label>
-      <Button
-        icon="lock"
-        label="Only me"
-        primary={alone}
-        selected={alone}
-        onPress={() => set({ pals: [], groups: [] })}
-      />
+      <View style={ui.tight}>
+        {/* The new key makes it fade in each time it switches. */}
+        <Animated.View key={everyone ? 'everyone' : 'me'} entering={fadeIn()}>
+          <Button
+            icon={everyone ? 'people' : 'lock'}
+            label={everyone ? 'All pals' : 'Only me'}
+            primary={alone || everyone}
+            selected={alone || everyone}
+            onPress={() => set({ pals: alone ? home.pals.map((pal) => pal.id) : [], groups: [] })}
+          />
+        </Animated.View>
+        {home.pals.length > 0 && (alone || everyone) && (
+          <Label kind="label" color={c.muted}>
+            {alone ? 'Tap to share with all pals instead.' : 'Tap to keep it to yourself instead.'}
+          </Label>
+        )}
+      </View>
       {home.pals.length > 0 && (
         <>
           <Label>Pals</Label>
@@ -154,7 +175,10 @@ export function Sharing({ home, value, set }: { home: Home; value: Audience; set
         </>
       )}
       {home.groups.length > 0 && <Label>Groups</Label>}
-      {home.groups.map(({ id, name, members }) => {
+      {daily && home.groups.length > 0 && (
+        <Label color={c.muted}>Daily goals stay out of group rankings.</Label>
+      )}
+      {(daily ? [] : home.groups).map(({ id, name, members }) => {
         const selected = value.groups.includes(id);
         const current = home.goals.find((g) => g.id === members.find((m) => m.id === home.id)?.goal);
         return (

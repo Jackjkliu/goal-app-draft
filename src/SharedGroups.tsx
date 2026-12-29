@@ -99,13 +99,17 @@ function Banner({ group, children }: { group: Pick<Group, 'color' | 'photo'>; ch
     </View>
   );
 }
-function Faces({ home, group }: { home: Home; group: Group }) {
+// The ring keeps a letter visible when its color matches the card.
+function Faces({ home, group, ring }: { home: Home; group: Group; ring: string }) {
   return (
     <View style={{ flexDirection: 'row' }}>
       {active(group)
         .slice(0, 5)
         .map((m, i) => (
-          <View key={m.id} style={{ marginLeft: i ? -8 : 0 }}>
+          <View
+            key={m.id}
+            style={{ marginLeft: i ? -8 : 0, borderWidth: 1.5, borderColor: ring, borderRadius: radius.pill }}
+          >
             <Face person={personOf(home, m.id)} n={28} />
           </View>
         ))}
@@ -189,7 +193,7 @@ export function GroupList({
                   </Label>
                 )}
                 <View style={ui.row}>
-                  <Faces home={home} group={g} />
+                  <Faces home={home} group={g} ring={ink} />
                   <View style={ui.fill}>
                     <Label kind="label" color={ink}>
                       {[summary(g, week), active(g).length > 1 && place(g, week, home.id)].filter(Boolean).join(' · ')}
@@ -384,7 +388,7 @@ export function GroupPage({
         {(ink) => (
           <>
             <Label color={ink}>{group.description || summary(group, week)}</Label>
-            <Faces home={home} group={group} />
+            <Faces home={home} group={group} ring={ink} />
           </>
         )}
       </Banner>
@@ -572,7 +576,7 @@ export function GroupGoal({
 }) {
   const c = usePalette();
   const current = group.members.find((m) => m.id === home.id)?.goal;
-  const mine = home.goals.filter((g) => g.mine);
+  const mine = home.goals.filter((g) => g.mine && !g.daily);
   return (
     <Page title="Your goal here" back={back}>
       <Label color={c.muted}>
@@ -583,6 +587,9 @@ export function GroupGoal({
         <Label color={c.muted}>
           You can use the same goal in several groups. One check-in counts in all of them.
         </Label>
+      )}
+      {home.goals.some((g) => g.mine && g.daily) && (
+        <Label color={c.muted}>Daily goals stay out of group rankings, so they aren’t listed here.</Label>
       )}
       {notice}
       {mine.map((g) => (

@@ -10,11 +10,19 @@ export function isNewCheckIn(latest: CheckIn | undefined, lastSeen: CheckIn | un
   return latest.week !== lastSeen.week;
 }
 
+// A goal's newest news. On a daily goal that's the latest day its owner shared.
+export function latestNews(goal: SharedGoal): CheckIn | undefined {
+  if (!goal.daily) return goal.checkIns[0];
+  const day = goal.days?.find((d) => d.shared);
+  return day && { week: day.day, text: day.note, met: true, next: '' };
+}
+
 // Marks the open goal as read, and forgets goals that are no longer shared.
 export function updateSeen(seen: Seen, goals: SharedGoal[], openId?: string): Seen {
   const next: Seen = {};
-  for (const { id, mine, checkIns } of goals) {
-    const entry = id === openId ? checkIns[0] : seen[id];
+  for (const goal of goals) {
+    const { id, mine } = goal;
+    const entry = id === openId ? latestNews(goal) : seen[id];
     if (!mine && entry) next[id] = entry;
   }
   return next;
@@ -24,8 +32,8 @@ export function updateSeen(seen: Seen, goals: SharedGoal[], openId?: string): Se
 // check-in yet counts as this week, so a brand new one isn't buried.
 export function feed(goals: SharedGoal[], seen: Seen, thisWeek: string) {
   const rank = (g: SharedGoal) => {
-    const unread = !g.mine && isNewCheckIn(g.checkIns[0], seen[g.id]);
-    return (unread ? '1' : '0') + (g.checkIns[0]?.week ?? (g.mine ? thisWeek : ''));
+    const unread = !g.mine && isNewCheckIn(latestNews(g), seen[g.id]);
+    return (unread ? '1' : '0') + (latestNews(g)?.week ?? (g.mine ? thisWeek : ''));
   };
   return [...goals].sort((a, b) => rank(b).localeCompare(rank(a)));
 }

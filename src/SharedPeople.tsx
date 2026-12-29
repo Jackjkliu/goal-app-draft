@@ -8,7 +8,7 @@ import { cleanName, nameProblem } from './joinRules';
 import { PhotoCrop, type Selection } from './PhotoCrop';
 import { Identity } from './ProfileEditor';
 import type { Reaction } from './rules';
-import { goals as colors, goalText, radius, usePalette } from './theme';
+import { faceColor, goals, goalText, radius, usePalette } from './theme';
 import { Button, Field, Label, Page, Pressable, ui } from './ui';
 
 // What tapping a person or a reaction does, wherever they appear.
@@ -51,9 +51,7 @@ export function Who({
 
 // A photo, or the first letter of a name until there is one.
 export function Face({ person, n = 44 }: { person: Person; n?: number }) {
-  const all = Object.values(colors);
   const letters = [...person.name];
-  const pick = letters.reduce((sum, letter) => sum + letter.codePointAt(0)!, 0) % all.length;
   return (
     <View
       aria-hidden
@@ -62,7 +60,7 @@ export function Face({ person, n = 44 }: { person: Person; n?: number }) {
         height: n,
         borderRadius: n / 2,
         overflow: 'hidden',
-        backgroundColor: all[pick],
+        backgroundColor: goals[faceColor(person.name)],
         alignItems: 'center',
         justifyContent: 'center',
         flexShrink: 0,

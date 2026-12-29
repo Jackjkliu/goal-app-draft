@@ -5,7 +5,9 @@ import type { Home, SharedGoal } from './backend';
 import { Artwork, Icon } from './Artwork';
 import type { Goal } from './data';
 import { Card, type Actions } from './Deck';
-import { feed, isNewCheckIn, type Seen } from './news';
+import { DailyTag, ProudDay } from './DailyGoal';
+import { dayRun } from './days';
+import { feed, isNewCheckIn, latestNews, type Seen } from './news';
 import { Bell, Switcher } from './NetworkUI';
 import { Identity } from './ProfileEditor';
 import { Reactions, groupOf } from './SharedGoal';
@@ -23,11 +25,16 @@ export const audience = (goal: SharedGoal, home: Home) => [
     .map((g) => g.name),
 ];
 
+export const doneToday = (goal: SharedGoal) => !!goal.days?.some((d) => d.day === dayOf(new Date()));
+
 // The card stack was designed around the preview's goals. This fits a real one to it.
 const asCard = (goal: SharedGoal, home: Home, week: string): Goal => ({
   id: goal.id,
   title: goal.title,
-  target: targetFor(goal, week),
+  target: goal.daily ? goal.target : targetFor(goal, week),
+  daily: goal.daily
+    ? { done: doneToday(goal), run: dayRun((goal.days ?? []).map((d) => d.day), dayOf(new Date())) }
+    : undefined,
   color: colorOf(goal),
   finish: goal.finishBy ? finishText(goal.finishBy, dayOf(new Date())) : undefined,
   image: goal.photo?.uri ? goal.photo : undefined,
@@ -143,8 +150,9 @@ export function GoalsTab({
         )}
         {feed(home.goals, seen, week).map((g) => {
           const latest = g.checkIns[0];
-          const isNew = !g.mine && isNewCheckIn(latest, seen[g.id]);
-          const target = targetFor(g, week);
+          const isNew = !g.mine && isNewCheckIn(latestNews(g), seen[g.id]);
+          const target = g.daily ? '' : targetFor(g, week);
+          const proud = g.days?.find((d) => d.shared);
           return (
             <View key={g.id} style={[ui.panel, { backgroundColor: c.surface }]}>
               <View style={ui.row}>
@@ -178,7 +186,7 @@ export function GoalsTab({
               </View>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={'Open ' + g.title + (isNew ? ', new check-in' : '')}
+                accessibilityLabel={'Open ' + g.title + (isNew ? (g.daily ? ', new day' : ', new check-in') : '')}
                 onPress={() => open(g.id)}
                 style={{ gap: s.md }}
               >
@@ -193,8 +201,10 @@ export function GoalsTab({
                       {g.title}
                     </Label>
                   </View>
+                  {g.daily && <DailyTag />}
                   <Icon name="right" color={c.muted} n={18} />
                 </View>
+                {proud && <ProudDay entry={proud} />}
                 {latest?.photo?.uri && (
                   <View style={ui.picture}>
                     <Artwork picture={latest.photo} />
@@ -218,7 +228,16 @@ export function GoalsTab({
               {!g.mine && g.ideasOpen && <Button label="Suggest an idea" onPress={() => open(g.id)} />}
               {g.mine && (
                 <Button
-                  label={latest?.week === week ? 'Edit check-in' : 'Check in'}
+                  icon={g.daily && doneToday(g) ? 'check' : undefined}
+                  label={
+                    g.daily
+                      ? doneToday(g)
+                        ? 'Done today'
+                        : 'I did it today'
+                      : latest?.week === week
+                        ? 'Edit check-in'
+                        : 'Check in'
+                  }
                   onPress={() => check(g.id)}
                 />
               )}
@@ -437,6 +456,7 @@ export function NetworkTab({
                     <View style={ui.fill}>
                       <Label lines={2}>{g.title}</Label>
                     </View>
+                    {g.daily && <DailyTag />}
                     <Icon name="right" color={c.muted} n={18} />
                   </Pressable>
                 ))}
@@ -484,6 +504,7 @@ export function TheirGoals({ home, id, week, open }: { home: Home; id: string; w
   if (!goals.length) return <Label color={c.muted}>No goals shared with you yet.</Label>;
   return goals.map((g) => {
     const latest = g.checkIns[0];
+    const proud = g.days?.find((d) => d.shared);
     return (
       <View key={g.id} style={[ui.panel, { backgroundColor: c.surface }]}>
         <Label kind="label" color={c.muted}>
@@ -499,8 +520,10 @@ export function TheirGoals({ home, id, week, open }: { home: Home; id: string; w
           <View style={ui.fill}>
             <Label kind="heading">{g.title}</Label>
           </View>
+          {g.daily && <DailyTag />}
           <Icon name="right" color={c.muted} n={18} />
         </Pressable>
+        {proud && <ProudDay entry={proud} />}
         {latest?.photo?.uri && (
           <View style={ui.picture}>
             <Artwork picture={latest.photo} />

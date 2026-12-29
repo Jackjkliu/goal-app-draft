@@ -30,3 +30,15 @@ export function contrast(one: string, two: string) {
 }
 export const inkOn = (card: string) =>
   contrast(goalText, card) >= contrast(paleText, card) ? goalText : paleText;
+
+const names = Object.keys(goals) as (keyof typeof goals)[];
+// The color behind someone's first letter until they add a picture.
+export function faceColor(name: string) {
+  return names[[...name].reduce((sum, letter) => sum + letter.codePointAt(0)!, 0) % names.length];
+}
+// The color a new card starts with. It takes turns, but skips the owner's letter color,
+// so their letter doesn't disappear into the card.
+export function firstColor(name: string, made: number) {
+  const free = names.filter((color) => color !== faceColor(name));
+  return free[made % free.length];
+}
