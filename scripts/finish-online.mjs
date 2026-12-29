@@ -25,7 +25,9 @@ const head = `<title>Goal app</title>
     <meta property="og:title" content="Join me on Goal app">
     <meta property="og:description" content="Keep each other going on the goals you choose to share.">
     <meta name="robots" content="noindex">
-    <meta name="referrer" content="no-referrer">`;
+    <meta name="referrer" content="no-referrer">
+    <link rel="preconnect" href="https://api.fontshare.com">
+    <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>`;
 const page = readFileSync(join(folder, 'index.html'), 'utf8');
 if (!/<title>.*<\/title>/.test(page)) throw new Error('The exported page has no title to replace');
 writeFileSync(join(folder, 'join.html'), page.replace(/<title>.*<\/title>/, head));
