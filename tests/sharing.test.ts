@@ -202,3 +202,22 @@ test('an invite link reveals only the sender’s name, and only while it works',
   await accept(stranger, token);
   assert.equal(await peek(null, token), null);
 });
+
+test('sharing starts from the week on the sharer’s own calendar', async () => {
+  await as(owner, 'delete from entries');
+  const last = await checkIn(-1);
+  const current = await checkIn(0);
+  const shareFrom = (user: string, week: string) =>
+    as(user, 'insert into goal_shares (goal_id, pal, from_week) values ($1, $2, $3)', [goal, pal, week]);
+  // Still last week where the sharer lives, although UTC has moved on.
+  await shareFrom(owner, last);
+  assert.deepEqual(await weeksSeen(pal), [last, current]);
+  await as(owner, 'delete from goal_shares');
+  await assert.rejects(shareFrom(owner, '2026-12-30'), /check constraint/);
+  await assert.rejects(shareFrom(pal, last), denied);
+});
+
+test('a pal cannot move the week sharing started', async () => {
+  await share();
+  await assert.rejects(as(pal, "update goal_shares set from_week = '2020-01-06'"), denied);
+});

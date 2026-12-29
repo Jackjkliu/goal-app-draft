@@ -82,5 +82,53 @@ export function supabaseBackend(
       const { error } = await db.auth.signOut({ scope: 'local' });
       if (error) throw error;
     },
+    async home() {
+      const who = await user();
+      if (!who) throw new Error('Not signed in');
+      // Row security decides what comes back: your own rows and what pals share.
+      const [goals, people] = await Promise.all([
+        db
+          .from('goals')
+          .select('id, title, target, owner, entries(week_start, text, met, next), goal_shares(pal)')
+          .order('created_at'),
+        db.from('profiles').select('id, username').order('username'),
+      ]);
+      if (goals.error) throw goals.error;
+      if (people.error) throw people.error;
+      const names = new Map(people.data.map((p) => [p.id, p.username as string]));
+      return {
+        pals: people.data.filter((p) => p.id !== who.id).map((p) => ({ id: p.id, name: p.username })),
+        goals: goals.data.map((g) => ({
+          id: g.id,
+          title: g.title,
+          target: g.target,
+          mine: g.owner === who.id,
+          owner: names.get(g.owner) ?? '',
+          checkIns: g.entries
+            .map((e) => ({ week: e.week_start, text: e.text, met: e.met, next: e.next }))
+            .sort((a, b) => b.week.localeCompare(a.week)),
+          sharedWith: g.owner === who.id ? g.goal_shares.map((share) => share.pal) : [],
+        })),
+      };
+    },
+    async addGoal(title, target) {
+      const { error } = await db.from('goals').insert({ title, target });
+      if (error) throw error;
+    },
+    async checkIn(goal, { week, ...entry }) {
+      let { error } = await db.from('entries').insert({ goal_id: goal, week_start: week, ...entry });
+      // Already checked in this week, so change that one.
+      if (error?.code === '23505')
+        ({ error } = await db.from('entries').update(entry).eq('goal_id', goal).eq('week_start', week));
+      if (error) throw error;
+    },
+    async share(goal, pal, fromWeek) {
+      const { error } = await db.from('goal_shares').insert({ goal_id: goal, pal, from_week: fromWeek });
+      if (error && error.code !== '23505') throw error;
+    },
+    async unshare(goal, pal) {
+      const { error } = await db.from('goal_shares').delete().eq('goal_id', goal).eq('pal', pal);
+      if (error) throw error;
+    },
   };
 }

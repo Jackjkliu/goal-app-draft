@@ -99,3 +99,46 @@ test('invites report who sent them and whether they still work', async () => {
   assert.equal(await backend.createInvite(), 'token');
   assert.equal(await backend.accept('x'), false);
 });
+
+test('home separates your goals from the ones pals share', async () => {
+  const mira = '00000000-0000-4000-8000-000000000002';
+  const row = { target: 'First step', entries: [], goal_shares: [{ pal: mira }] };
+  const { backend } = setup({
+    '/auth/v1/verify': { body: session },
+    'GET /rest/v1/profiles': { body: [{ id, username: 'June' }, { id: mira, username: 'Mira' }] },
+    'GET /rest/v1/goals': {
+      body: [
+        {
+          ...row,
+          id: 'a',
+          title: 'Kayak',
+          owner: id,
+          entries: [
+            { week_start: '2026-12-21', text: 'one', met: true, next: 'x' },
+            { week_start: '2026-12-28', text: 'two', met: false, next: 'y' },
+          ],
+        },
+        { ...row, id: 'b', title: 'Garden', owner: mira, goal_shares: [{ pal: id }] },
+      ],
+    },
+  });
+  await assert.rejects(backend.home());
+  await backend.verify('june@example.com', '246810');
+  const { goals, pals } = await backend.home();
+  assert.deepEqual(pals, [{ id: mira, name: 'Mira' }]);
+  assert.deepEqual(goals.map((g) => [g.title, g.mine, g.owner, g.sharedWith]), [
+    ['Kayak', true, 'June', [mira]],
+    ['Garden', false, 'Mira', []],
+  ]);
+  assert.deepEqual(goals[0].checkIns.map((c) => c.week), ['2026-12-28', '2026-12-21']);
+});
+
+test('checking in twice in a week edits the first one', async () => {
+  const { backend, sent } = setup({
+    'POST /rest/v1/entries': { status: 409, body: { code: '23505', message: 'duplicate' } },
+    'PATCH /rest/v1/entries': { status: 204 },
+  });
+  await backend.checkIn('a', { week: '2026-12-28', text: 'Again', met: true, next: 'More' });
+  assert.deepEqual(sent.map((r) => r.method), ['POST', 'PATCH']);
+  assert.deepEqual(sent[1].body, { text: 'Again', met: true, next: 'More' });
+});

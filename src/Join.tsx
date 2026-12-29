@@ -5,18 +5,18 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { practice, type Me } from './backend';
 import { connect, practicing } from './connect';
 import { FontContext, useAppFonts } from './fonts';
-import { InviteLink } from './InviteLink';
 import {
   cleanCode,
   cleanEmail,
   cleanName,
-  inviteLink,
   nameProblem,
   nextStep,
   readInvite,
   type Step,
 } from './joinRules';
 import { space as s, usePalette } from './theme';
+import { Together } from './Together';
+import { useAction } from './useAction';
 import { Button, Field, Label, fadeIn, ui } from './ui';
 
 // Safari may reload this tab while someone reads the code in their email app.
@@ -82,28 +82,13 @@ function Flow() {
   const [me, setMe] = useState<Me | null>();
   const [inviter, setInviter] = useState<string | null>();
   const [text, setText] = useState('');
-  const [link, setLink] = useState<string>();
-  const [message, setMessage] = useState<string>();
   const [joined, setJoined] = useState<string>();
-  const [busy, setBusy] = useState(false);
+  const { run, busy, message, setMessage } = useAction();
   const [wait, setWait] = useState(0);
 
   function keep(next: Progress) {
     sessionStorage.setItem(key, JSON.stringify(next));
     setProgress(next);
-  }
-  // Every server call goes through here: one at a time, with one error message.
-  async function run(action: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
-    setMessage(undefined);
-    try {
-      await action();
-    } catch {
-      setMessage('That didn’t work. Check your connection and try again.');
-    } finally {
-      setBusy(false);
-    }
   }
   const load = () =>
     run(async () => {
@@ -306,43 +291,19 @@ function Flow() {
       </Screen>
     );
   return (
-    <Screen id={step} title={joined ? 'You and ' + joined + ' are pals' : 'You’re in, ' + me!.username}>
-      {notice}
-      {link ? (
-        <>
-          <Label color={c.muted}>
-            Send this to one person. It works once and expires in 7 days.
-          </Label>
-          <InviteLink link={link} />
-          {practicing && (
-            <Label kind="label" color={c.muted}>
-              Practice mode. This link won’t work for anyone yet.
-            </Label>
-          )}
-        </>
-      ) : (
-        <Button
-          primary
-          label="Invite a friend"
-          disabled={busy}
-          onPress={() =>
-            run(async () => setLink(inviteLink(location.origin, await backend.createInvite())))
-          }
-        />
-      )}
-      <Button
-        label="Sign out"
-        disabled={busy}
-        onPress={() =>
-          run(async () => {
-            await backend.signOut();
-            keep({});
-            setLink(undefined);
-            setJoined(undefined);
-            setMe(null);
-          })
-        }
-      />
-    </Screen>
+    <Together
+      backend={backend}
+      username={me!.username!}
+      joined={joined}
+      note={message}
+      signOut={() =>
+        run(async () => {
+          await backend.signOut();
+          keep({});
+          setJoined(undefined);
+          setMe(null);
+        })
+      }
+    />
   );
 }
