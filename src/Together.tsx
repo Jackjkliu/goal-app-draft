@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import type { Backend, CheckIn, Home, SharedGoal } from './backend';
@@ -35,16 +35,35 @@ export function Together({
   const week = mondayOf(new Date());
   const goal = home?.goals.find((g) => g.id === selected);
 
-  const refresh = async () => setHome(await backend.home());
+  const asked = useRef(0);
+  const shown = useRef(0);
+  async function refresh() {
+    const turn = ++asked.current;
+    const next = await backend.home();
+    // A slow, older answer must not replace a newer one.
+    if (turn < shown.current) return;
+    shown.current = turn;
+    setHome(next);
+  }
   useEffect(() => {
     void run(refresh);
   }, []);
-  // Pick up a pal's changes when someone comes back to the app.
+  // Pals change things from their own phones, so keep checking while this is open.
+  // Quiet on failure: what's on screen is still useful, and the next check may work.
   useEffect(() => {
-    if (screen !== 'list') return;
-    const again = () => void run(refresh);
-    window.addEventListener('focus', again);
-    return () => window.removeEventListener('focus', again);
+    if (screen === 'new' || screen === 'check') return;
+    const check = () => {
+      if (shown.current && !document.hidden) refresh().catch(() => {});
+    };
+    check();
+    const timer = setInterval(check, 10_000);
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
   }, [screen]);
 
   function go(next: Screen) {
