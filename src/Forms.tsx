@@ -127,27 +127,7 @@ export function GoalForm({ goal, save, back, cards, data }: FormProps & Options)
       />
       <View style={ui.tight}>
         <Label>Card color</Label>
-        <View style={ui.wrap}>
-          {(Object.keys(goals) as Goal['color'][]).map((color) => (
-            <Pressable
-              key={color}
-              accessibilityRole="button"
-              accessibilityLabel={color}
-              accessibilityState={{ selected: g.color === color }}
-              onPress={() => set({ ...g, color, image: undefined })}
-              style={[
-                ui.button,
-                { backgroundColor: goals[color], borderWidth: 1, borderColor: c.muted },
-              ]}
-            >
-              {color === g.color && (
-                <Animated.View entering={FadeIn.duration(180)}>
-                  <Icon name="check" color={goalText} />
-                </Animated.View>
-              )}
-            </Pressable>
-          ))}
-        </View>
+        <ColorPicker value={g.color} set={(color) => set({ ...g, color, image: undefined })} />
         <Photo image={g.image} set={(image) => set({ ...g, image })} />
       </View>
       <Sharing goal={g} save={set} cards={cards} data={data} />
@@ -158,6 +138,38 @@ export function GoalForm({ goal, save, back, cards, data }: FormProps & Options)
         onPress={() => save({ ...g, title: g.title.trim(), target: g.target.trim() })}
       />
     </Page>
+  );
+}
+export function ColorPicker({
+  value,
+  set,
+}: {
+  value: Goal['color'];
+  set: (color: Goal['color']) => void;
+}) {
+  const c = usePalette();
+  return (
+    <View style={ui.wrap}>
+      {(Object.keys(goals) as Goal['color'][]).map((color) => (
+        <Pressable
+          key={color}
+          accessibilityRole="button"
+          accessibilityLabel={color}
+          accessibilityState={{ selected: value === color }}
+          onPress={() => set(color)}
+          style={[
+            ui.button,
+            { backgroundColor: goals[color], borderWidth: 1, borderColor: c.muted },
+          ]}
+        >
+          {color === value && (
+            <Animated.View entering={FadeIn.duration(180)}>
+              <Icon name="check" color={goalText} />
+            </Animated.View>
+          )}
+        </Pressable>
+      ))}
+    </View>
   );
 }
 export function CheckIn({ goal, save, back }: FormProps) {

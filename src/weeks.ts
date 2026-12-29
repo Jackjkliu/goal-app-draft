@@ -7,10 +7,13 @@ export function mondayOf(date: Date) {
   return new Date(local - sinceMonday * day).toISOString().slice(0, 10);
 }
 
+// Someone in an earlier time zone can still be in the week before.
+export const weeksAgo = (week: string, thisWeek: string) =>
+  Math.max(0, Math.round((Date.parse(thisWeek) - Date.parse(week)) / (7 * day)));
+
 export function weekLabel(week: string, thisWeek: string) {
-  const ago = Math.round((Date.parse(thisWeek) - Date.parse(week)) / (7 * day));
-  // Someone in an earlier time zone can still be in the week before.
-  if (ago <= 0) return 'This week';
+  const ago = weeksAgo(week, thisWeek);
+  if (!ago) return 'This week';
   return ago === 1 ? 'Last week' : ago + ' weeks ago';
 }
 
@@ -18,4 +21,23 @@ export function weekLabel(week: string, thisWeek: string) {
 export function targetFor(goal: { target: string; checkIns: { week: string; next: string }[] }, week: string) {
   const earlier = goal.checkIns.filter((c) => c.week < week && c.next);
   return earlier.sort((a, b) => b.week.localeCompare(a.week))[0]?.next ?? goal.target;
+}
+
+const weekBefore = (week: string) => new Date(Date.parse(week) - 7 * day).toISOString().slice(0, 10);
+
+// Weeks in a row with a check-in on any goal. This week only adds to it, so a
+// streak still stands until the week is over.
+export function streak(weeks: string[], thisWeek: string) {
+  const active = new Set(weeks);
+  let count = active.has(thisWeek) ? 1 : 0;
+  for (let week = weekBefore(thisWeek); active.has(week); week = weekBefore(week)) count++;
+  return count;
+}
+
+// What to say when someone has a streak but no goal left to check in on.
+export function streakRisk(weeks: string[], thisWeek: string) {
+  const count = streak(weeks, thisWeek);
+  if (!count) return null;
+  const deadline = weeks.includes(thisWeek) ? 'by the end of next week' : 'before this week ends';
+  return `Your ${count}-week streak is at risk. You need a goal to check in, so add one and check in ${deadline}.`;
 }

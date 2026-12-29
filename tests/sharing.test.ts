@@ -114,15 +114,20 @@ test('either person ending the friendship ends its shares', async () => {
   assert.equal((await as(owner, 'select * from goal_shares')).length, 0);
 });
 
-test('invites work once, and not after expiry, revocation or for yourself', async () => {
+test('invites work for a group, but not after expiry, revocation or for yourself', async () => {
   const invalid = /no longer valid/;
-  const used = await invite();
-  await assert.rejects(accept(owner, used), invalid);
-  await accept(stranger, used);
-  await assert.rejects(accept(pal, used), invalid);
+  const shared = await invite();
+  await assert.rejects(accept(owner, shared), invalid);
+  await accept(stranger, shared);
+  // Someone who is already a pal doesn't use up a place.
+  await assert.rejects(accept(pal, shared), invalid);
+  assert.equal(await rows('select max(uses)::int as n from invites'), 1);
+  await as(stranger, 'delete from pals');
+  await accept(stranger, shared);
 
+  await as(stranger, 'delete from pals');
   const expired = await invite();
-  await db.exec("update invites set expires_at = now() - interval '1 second' where accepted_at is null");
+  await db.exec("update invites set expires_at = now() - interval '1 second'");
   await assert.rejects(accept(stranger, expired), invalid);
 
   const revoked = await invite();
@@ -187,6 +192,8 @@ test('new accounts need a live invite', async () => {
   assert.equal(await signUp({}), false);
   assert.equal(await signUp({ invite: 'guess' }), false);
   await accept(stranger, token);
+  assert.equal(await signUp({ invite: token }), true);
+  await as(owner, 'delete from invites');
   assert.equal(await signUp({ invite: token }), false);
   for (const user of [null, stranger])
     await assert.rejects(as(user, "select require_invite('{}'::jsonb)"), denied);
@@ -199,7 +206,11 @@ test('an invite link reveals only the sender’s name, and only while it works',
   assert.equal(await peek(null, token), 'June');
   assert.equal(await peek(owner, token), null);
   assert.equal(await peek(null, 'guess'), null);
+  assert.equal(await peek(pal, token), null);
   await accept(stranger, token);
+  assert.equal(await peek(stranger, token), null);
+  assert.equal(await peek(null, token), 'June');
+  await db.exec('update invites set uses = 50');
   assert.equal(await peek(null, token), null);
 });
 
@@ -239,12 +250,27 @@ test('joining with an invite saves the name and makes the pair pals', async () =
   assert.equal(await count(user, 'goals'), 0);
 });
 
-test('one invite lets in one person', async () => {
-  const [first, second] = [await newcomer(1), await newcomer(2)];
+test('one link lets in a whole group, up to its limit', async () => {
   const token = await invite();
-  await joinAs(first, token);
-  await assert.rejects(joinAs(second, token), /no longer valid/);
-  assert.deepEqual(await names(second), []);
+  const [ian, eunice, late] = [await newcomer(1), await newcomer(2), await newcomer(3)];
+  await joinAs(ian, token, 'Ian');
+  await joinAs(eunice, token, 'Eunice');
+  // Each is the sender's pal. They don't become each other's.
+  assert.deepEqual(await names(ian), ['Ian', 'June']);
+  assert.deepEqual(await names(eunice), ['Eunice', 'June']);
+  assert.deepEqual(await names(owner), ['Eunice', 'Ian', 'June', 'Mira']);
+  await db.exec('update invites set uses = 50');
+  await assert.rejects(joinAs(late, token), /no longer valid/);
+  assert.deepEqual(await names(late), []);
+});
+
+test('turning off links leaves other people’s alone', async () => {
+  const mine = await invite();
+  const theirs = (await as<{ token: string }>(pal, 'select create_invite() as token'))[0].token;
+  await as(owner, 'delete from invites where inviter is not null');
+  await assert.rejects(joinAs(await newcomer(1), mine), /no longer valid/);
+  await joinAs(await newcomer(2), theirs);
+  await assert.rejects(as(owner, 'update invites set uses = 0'), denied);
 });
 
 test('a refused name leaves the invite usable', async () => {
@@ -275,4 +301,51 @@ test('an owner-made starter invite lets someone in without a pal', async () => {
   await joinAs(user, 'start');
   assert.deepEqual(await names(user), ['New']);
   await assert.rejects(joinAs(await newcomer(2), 'start'), /no longer valid/);
+});
+
+const activeWeeks = async (user: string) =>
+  (await as<{ w: string }>(user, 'select week_start::text as w from active_weeks order by 1')).map((r) => r.w);
+const rows = async (sql: string) => (await db.query<{ n: number }>(sql)).rows[0].n;
+
+test('deleting a goal removes its check-ins for everyone but keeps the weeks', async () => {
+  await as(owner, 'delete from entries');
+  await db.exec('delete from active_weeks');
+  const week = await checkIn(0);
+  await share();
+  for (const user of [pal, stranger]) await as(user, 'delete from goals');
+  assert.equal(await count(owner, 'goals'), 1);
+  await as(owner, 'delete from goals where id = $1', [goal]);
+  for (const user of [owner, pal]) {
+    assert.equal(await count(user, 'goals'), 0);
+    assert.equal(await count(user, 'entries'), 0);
+  }
+  assert.equal(await rows('select count(*)::int as n from entries'), 0);
+  assert.deepEqual(await activeWeeks(owner), [week]);
+});
+
+test('active weeks are private and only come from checking in', async () => {
+  await share();
+  assert.deepEqual(await activeWeeks(owner), ['2026-12-21']);
+  assert.deepEqual(await activeWeeks(pal), []);
+  await assert.rejects(as(null, 'select * from active_weeks'), denied);
+  await assert.rejects(as(owner, "insert into active_weeks values ($1, '2026-12-14')", [owner]), denied);
+  await assert.rejects(as(owner, 'delete from active_weeks'), denied);
+});
+
+test('deleting an account removes everything of theirs and nothing of anyone else’s', async () => {
+  await share();
+  await invite();
+  await as(pal, "insert into goals (title) values ('Garden')");
+  await assert.rejects(as(null, 'select delete_account()'), denied);
+  await as(owner, 'select delete_account()');
+  for (const [table, column] of [['profiles', 'id'], ['goals', 'owner'], ['invites', 'inviter'], ['active_weeks', 'person']])
+    assert.equal(await rows(`select count(*)::int as n from ${table} where ${column} = '${owner}'`), 0, table);
+  for (const table of ['pals', 'goal_shares', 'entries'])
+    assert.equal(await rows(`select count(*)::int as n from ${table}`), 0, table);
+  assert.equal(await rows('select count(*)::int as n from auth.users'), 2);
+  assert.deepEqual(await names(pal), ['Mira']);
+  assert.equal(await count(pal, 'goals'), 1);
+  // The old sign-in can linger for up to an hour. It must be useless.
+  await as(owner, 'select delete_account()');
+  await assert.rejects(as(owner, "insert into goals (title) values ('Back')"), /foreign key|row-level security/);
 });

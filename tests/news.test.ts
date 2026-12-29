@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isNewCheckIn, updateSeen } from '../src/news.ts';
+import { feed, isNewCheckIn, updateSeen } from '../src/news.ts';
 
 const entry = { week: '2026-12-28', text: 'Ran a mile', met: true, next: 'Run two' };
-const goal = { id: 'a', title: 'Run', target: '', mine: false, owner: 'Mira', checkIns: [entry], sharedWith: [] };
+const goal = { id: 'a', title: 'Run', target: '', color: 'sky', mine: false, owner: 'Mira', ownerId: 'm', checkIns: [entry], sharedWith: [] };
 
 test('a check-in nobody has opened is new', () => {
   assert.equal(isNewCheckIn(entry, undefined), true);
@@ -32,4 +32,12 @@ test('opening a pal’s goal marks only that goal as read', () => {
 
 test('what a pal wrote is forgotten once they stop sharing', () => {
   assert.deepEqual(updateSeen({ a: entry }, []), {});
+});
+
+test('the feed puts unread check-ins first and never buries a new goal of yours', () => {
+  const at = (id: string, week?: string, mine = false) => ({ ...goal, id, mine, checkIns: week ? [{ ...entry, week }] : [] });
+  const list = [at('old', '2026-12-14'), at('quiet'), at('unread', '2026-12-07'), at('mine', undefined, true)];
+  const seen = { old: { ...entry, week: '2026-12-14' } };
+  assert.deepEqual(feed(list, seen, '2026-12-28').map((g) => g.id), ['unread', 'mine', 'old', 'quiet']);
+  assert.equal(list[0].id, 'old');
 });

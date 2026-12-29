@@ -116,7 +116,7 @@ function Flow() {
       // Also covers an earlier try that worked but whose reply was lost.
       const who = await backend.me();
       if (who) setJoined(inviter!);
-      else if (!worked) setMessage('This invite was just used or has expired. Ask your friend for a new one.');
+      else if (!worked) setMessage('This invite isn’t active anymore. Ask your friend for a new one.');
       finishInvite();
       setMe(who);
     });
@@ -133,7 +133,7 @@ function Flow() {
         {notice || (
           <Label color={c.muted}>
             {invite
-              ? 'This invite has expired or was already used. Ask your friend for a new one.'
+              ? 'This invite isn’t active anymore. Ask your friend for a new one.'
               : 'Ask a friend for an invite, then tap the link in their message.'}
           </Label>
         )}
@@ -189,6 +189,11 @@ function Flow() {
       username={me!.username!}
       joined={joined}
       note={message}
+      deleted={() => {
+        setJoined(undefined);
+        setMessage('Your account and everything in it were deleted.');
+        setMe(null);
+      }}
     />
   );
 }

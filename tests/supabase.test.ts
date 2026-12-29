@@ -102,6 +102,13 @@ test('invites report who sent them and whether they still work', async () => {
   assert.equal(await backend.accept('x'), false);
 });
 
+test('turning off links sends a filtered delete', async () => {
+  const { backend, sent } = setup({ 'DELETE /rest/v1/invites': { status: 204 } });
+  await backend.endInvites();
+  assert.equal(sent.length, 1);
+  await assert.rejects(setup({}).backend.endInvites());
+});
+
 test('home separates your goals from the ones pals share', async () => {
   const mira = '00000000-0000-4000-8000-000000000002';
   const row = { target: 'First step', entries: [], goal_shares: [{ pal: mira }] };
@@ -109,6 +116,7 @@ test('home separates your goals from the ones pals share', async () => {
     [signup]: { body: session },
     [joining]: { status: 204 },
     'GET /rest/v1/profiles': { body: [{ id, username: 'June' }, { id: mira, username: 'Mira' }] },
+    'GET /rest/v1/active_weeks': { body: [{ week_start: '2026-12-28' }] },
     'GET /rest/v1/goals': {
       body: [
         {
@@ -144,4 +152,44 @@ test('checking in twice in a week edits the first one', async () => {
   await backend.checkIn('a', { week: '2026-12-28', text: 'Again', met: true, next: 'More' });
   assert.deepEqual(sent.map((r) => r.method), ['POST', 'PATCH']);
   assert.deepEqual(sent[1].body, { text: 'Again', met: true, next: 'More' });
+});
+
+test('a browser left with a deleted account can join again', async () => {
+  let old = true;
+  const replies: Record<string, Reply> = {
+    [signup]: { body: session },
+    '/auth/v1/logout': { status: 204 },
+    get [joining]() {
+      const reply = old ? { status: 409, body: { code: '23503', message: 'no such user' } } : { status: 204 };
+      old = false;
+      return reply;
+    },
+  };
+  const { backend, sent } = setup(replies);
+  assert.equal(await backend.join('fresh', 'June'), true);
+  assert.equal(sent.filter((r) => r.path === '/auth/v1/signup').length, 2);
+});
+
+test('deleting an account also forgets it in this browser', async () => {
+  const { backend } = setup({
+    [signup]: { body: session },
+    [joining]: { status: 204 },
+    '/rest/v1/rpc/delete_account': { status: 204 },
+    '/auth/v1/logout': { status: 403, body: { code: 'user_not_found', message: 'gone' } },
+  });
+  await backend.join('x', 'June');
+  await backend.deleteAccount();
+  assert.equal(await backend.me(), null);
+});
+
+test('a failed deletion is reported and changes nothing here', async () => {
+  const { backend } = setup({
+    [signup]: { body: session },
+    [joining]: { status: 204 },
+    'GET /rest/v1/profiles': { body: [{ username: 'June' }] },
+  });
+  await backend.join('x', 'June');
+  await assert.rejects(backend.deleteAccount());
+  await assert.rejects(backend.deleteGoal('a'));
+  assert.deepEqual(await backend.me(), { username: 'June' });
 });

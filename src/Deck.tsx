@@ -36,7 +36,7 @@ export function Visibility({ goal, name, ink }: { goal: Goal; name: string; ink:
   );
 }
 
-function Card({
+export function Card({
   g,
   list,
   index,

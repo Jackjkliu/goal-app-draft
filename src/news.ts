@@ -19,3 +19,13 @@ export function updateSeen(seen: Seen, goals: SharedGoal[], openId?: string): Se
   }
   return next;
 }
+
+// Unread check-ins first, then the latest week. A goal of yours that hasn't had a
+// check-in yet counts as this week, so a brand new one isn't buried.
+export function feed(goals: SharedGoal[], seen: Seen, thisWeek: string) {
+  const rank = (g: SharedGoal) => {
+    const unread = !g.mine && isNewCheckIn(g.checkIns[0], seen[g.id]);
+    return (unread ? '1' : '0') + (g.checkIns[0]?.week ?? (g.mine ? thisWeek : ''));
+  };
+  return [...goals].sort((a, b) => rank(b).localeCompare(rank(a)));
+}

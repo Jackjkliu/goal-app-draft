@@ -69,17 +69,17 @@ function ThemeButton() {
   );
 }
 
-function FlameGrid() {
+function FlameGrid({ labels }: { labels: typeof previewLabels }) {
   const [kind, choose] = useState<'shared' | 'personal'>('shared');
   const c = usePalette(),
     { settings, update } = usePreferences();
-  const name = kind === 'shared' ? 'Public' : 'Private';
+  const name = labels[kind];
   const keys = Object.keys(flames) as Flame[];
   return (
     <View style={ui.tight}>
       <View style={[ui.row, { marginBottom: s.sm }]}>
         {(['shared', 'personal'] as const).map((item) => {
-          const label = item === 'shared' ? 'Public' : 'Private';
+          const label = labels[item];
           return (
             <Pressable
               key={item}
@@ -100,7 +100,7 @@ function FlameGrid() {
               ]}
             >
               <View style={ui.row}>
-                {item === 'personal' && <Icon name="lock" n={14} color={c.text} />}
+                {label === 'Private' && <Icon name="lock" n={14} color={c.text} />}
                 <Label>{label}</Label>
               </View>
               <View style={ui.row}>
@@ -190,6 +190,36 @@ function Toggle({ title, checked, toggle }: { title: string; checked: boolean; t
         <Animated.View style={[{ width: 20, height: 20, borderRadius: 10 }, knob]} />
       </Animated.View>
     </Pressable>
+  );
+}
+
+const previewLabels = { shared: 'Public', personal: 'Private' };
+export function Look({ labels = previewLabels }: { labels?: typeof previewLabels }) {
+  const c = usePalette(),
+    { settings, update } = usePreferences();
+  return (
+    <>
+      <View style={[ui.panel, { backgroundColor: c.surface }]}>
+        <View style={ui.row}>
+          <View style={ui.fill}>
+            <Label kind="heading">Appearance</Label>
+            <Label color={c.muted}>{c.isDark ? 'Dark' : 'Light'}</Label>
+          </View>
+          <ThemeButton />
+        </View>
+        <Toggle
+          title="Use system theme"
+          checked={settings.mode === 'System'}
+          toggle={() =>
+            update({ mode: settings.mode === 'System' ? (c.isDark ? 'Dark' : 'Light') : 'System' })
+          }
+        />
+      </View>
+      <View style={[ui.panel, { backgroundColor: c.surface }]}>
+        <Label kind="heading">Flame colors</Label>
+        <FlameGrid labels={labels} />
+      </View>
+    </>
   );
 }
 
@@ -292,26 +322,7 @@ export function Settings({
     );
   return (
     <Page key="main" title="Settings" back={back}>
-      <View style={[ui.panel, { backgroundColor: c.surface }]}>
-        <View style={ui.row}>
-          <View style={ui.fill}>
-            <Label kind="heading">Appearance</Label>
-            <Label color={c.muted}>{c.isDark ? 'Dark' : 'Light'}</Label>
-          </View>
-          <ThemeButton />
-        </View>
-        <Toggle
-          title="Use system theme"
-          checked={settings.mode === 'System'}
-          toggle={() =>
-            update({ mode: settings.mode === 'System' ? (c.isDark ? 'Dark' : 'Light') : 'System' })
-          }
-        />
-      </View>
-      <View style={[ui.panel, { backgroundColor: c.surface }]}>
-        <Label kind="heading">Flame colors</Label>
-        <FlameGrid />
-      </View>
+      <Look />
       <View style={[ui.panel, { backgroundColor: c.surface }]}>
         <Label kind="heading">Notifications</Label>
         <Label kind="label" color={c.muted}>
