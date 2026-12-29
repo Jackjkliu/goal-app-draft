@@ -137,7 +137,7 @@ export function supabaseBackend(
           .select('id, title, target, color, photo, owner, entries(week_start, text, met, next, photo, entry_reactions(person, kind)), goal_shares(pal), finish_by, photo_fade, daily, goal_days(day, note, shared, run), ideas_open, all_pals, goal_ideas(id, person, text, liked, created_at, idea_votes(person))')
           .order('created_at'),
         db.from('profiles').select('id, username, avatar, cover').order('username'),
-        db.from('active_weeks').select('week_start, was_shared, was_private').order('week_start', { ascending: false }),
+        db.from('active_weeks').select('week_start, was_shared, was_private, reached').order('week_start', { ascending: false }),
         db.from('pals').select('a, b'),
         call('my_groups') as Promise<{
           groups: Saved<Home['groups'][number]>[];
@@ -184,6 +184,9 @@ export function supabaseBackend(
         recovery: codes.data.length > 0,
         streaks: { shared: weeksOf(true), private: weeksOf(false) },
         weeks: weeks.data.map((w) => w.week_start),
+        reached:
+          own.flatMap((g) => g.entries).filter((e) => e.met).length +
+          weeks.data.reduce((sum, w) => sum + (w.reached ?? 0), 0),
         id: who.id,
         people: Object.fromEntries(
           people.data.map((p) => [p.id, { name: p.username, avatar: photo(p.avatar), cover: photo(p.cover) }]),

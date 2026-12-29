@@ -6,6 +6,7 @@ import { Artwork, Icon } from './Artwork';
 import {
   active,
   candidates,
+  checkedIn,
   firstWeek,
   isValidated,
   leaders,
@@ -33,11 +34,8 @@ import { shiftWeek, weekLabel, weekRange, weeksAgo } from './weeks';
 type Base = { home: Home; week: string };
 const nameOf = (home: Home, id: string) => (id === home.id ? 'You' : (home.people[id]?.name ?? 'Someone'));
 const personOf = (home: Home, id: string) => home.people[id] ?? { name: '?' };
-const summary = (group: Group, week: string) => {
-  const ids = active(group).map((m) => m.id);
-  const done = group.marks.filter((k) => k.week === week && ids.includes(k.person)).length;
-  return done + ' of ' + ids.length + ' checked in this week';
-};
+const summary = (group: Group, week: string) =>
+  checkedIn(group, week).length + ' of ' + active(group).length + ' checked in this week';
 
 function Board({ home, week, group }: Base & { group: Group }) {
   const c = usePalette();
@@ -140,22 +138,51 @@ function Banner({ group, children }: { group: Pick<Group, 'color' | 'photo' | 'f
     </View>
   );
 }
+// Faces of people who checked in this week come first, with a check. The rest wait, faded.
 // The ring keeps a letter visible when its color matches the card.
-function Faces({ home, group, ring }: { home: Home; group: Group; ring: string }) {
+function Faces({ home, week, group, ring }: Base & { group: Group; ring: string }) {
+  const done = checkedIn(group, week);
+  const rest = active(group).map((m) => m.id).filter((id) => !done.includes(id));
   return (
     <View style={{ flexDirection: 'row' }}>
-      {active(group)
-        .slice(0, 5)
-        .map((m, i) => (
+      {[...done, ...rest].slice(0, 5).map((id, i) => (
+        <View key={id} style={{ marginLeft: i ? -6 : 0, zIndex: 5 - i }}>
           <View
-            key={m.id}
-            style={{ marginLeft: i ? -8 : 0, borderWidth: 1.5, borderColor: ring, borderRadius: radius.pill }}
+            style={{ borderWidth: 1.5, borderColor: ring, borderRadius: radius.pill, opacity: done.includes(id) ? 1 : 0.5 }}
           >
             <OnPhoto.Provider value={false}>
-              <Face person={personOf(home, m.id)} n={28} />
+              <Face person={personOf(home, id)} n={28} />
             </OnPhoto.Provider>
           </View>
-        ))}
+          {done.includes(id) && (
+            <View
+              style={{
+                position: 'absolute',
+                right: -3,
+                bottom: -3,
+                padding: 3,
+                borderRadius: radius.pill,
+                backgroundColor: ring,
+              }}
+            >
+              <OnPhoto.Provider value={false}>
+                <Icon name="check" n={9} color={inkOn(ring)} />
+              </OnPhoto.Provider>
+            </View>
+          )}
+        </View>
+      ))}
+    </View>
+  );
+}
+// One piece per member, filled in as they check in.
+function WeekBar({ group, week, ink }: { group: Group; week: string; ink: string }) {
+  const done = checkedIn(group, week).length;
+  return (
+    <View aria-hidden style={{ flexDirection: 'row', gap: 3 }}>
+      {active(group).map((m, i) => (
+        <View key={m.id} style={{ flex: 1, height: 5, borderRadius: 3, backgroundColor: ink, opacity: i < done ? 1 : 0.25 }} />
+      ))}
     </View>
   );
 }
@@ -246,13 +273,19 @@ export function GroupList({
                   </Label>
                 )}
                 <View style={ui.row}>
-                  <Faces home={home} group={g} ring={ink} />
+                  <Faces home={home} week={week} group={g} ring={ink} />
                   <View style={ui.fill}>
                     <Label kind="label" color={ink}>
-                      {[summary(g, week), active(g).length > 1 && place(g, week, home.id)].filter(Boolean).join(' · ')}
+                      {summary(g, week)}
                     </Label>
+                    {active(g).length > 1 && !!place(g, week, home.id) && (
+                      <Label kind="label" color={ink}>
+                        {place(g, week, home.id)}
+                      </Label>
+                    )}
                   </View>
                 </View>
+                <WeekBar group={g} week={week} ink={ink} />
               </>
             )}
           </Banner>
@@ -458,7 +491,8 @@ export function GroupPage({
         {(ink) => (
           <>
             <Label color={ink}>{group.description || summary(group, week)}</Label>
-            <Faces home={home} group={group} ring={ink} />
+            <Faces home={home} week={week} group={group} ring={ink} />
+            <WeekBar group={group} week={week} ink={ink} />
           </>
         )}
       </Banner>

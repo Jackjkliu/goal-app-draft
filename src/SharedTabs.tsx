@@ -243,9 +243,41 @@ export function GoalsTab({
   );
 }
 
-// One line per daily goal, longest run first. Only one shows at a time, and swiping up or
+// One of the four numbers under your name, two to a row.
+function Stat({ icon, color, label, private: hidden, value, detail }: {
+  icon: 'flame' | 'trophy';
+  color: string;
+  label: string;
+  private?: boolean;
+  value?: string;
+  detail?: string;
+}) {
+  const c = usePalette();
+  return (
+    <View style={[ui.row, ui.fill]}>
+      <Icon name={icon} n={30} color={color} />
+      <View style={{ flex: 1 }}>
+        <View style={[ui.row, { gap: 4 }]}>
+          {hidden && <Icon name="lock" n={14} color={c.muted} />}
+          <Label kind="label" lines={1} color={c.muted}>
+            {label}
+          </Label>
+        </View>
+        {value && <Label kind="heading">{value}</Label>}
+        {detail && (
+          <Label kind="label" lines={value ? 1 : 2} color={c.muted}>
+            {detail}
+          </Label>
+        )}
+      </View>
+    </View>
+  );
+}
+const times = (n: number, one: string) => n + ' ' + one + (n === 1 ? '' : 's');
+
+// One page per daily goal, longest run first. Only one shows at a time, and swiping up or
 // down moves to the next.
-const line = 56;
+const line = 72;
 function DailyStreaks({ home, week }: { home: Home; week: string }) {
   const c = usePalette();
   const [at, setAt] = useState(0);
@@ -257,64 +289,28 @@ function DailyStreaks({ home, week }: { home: Home; week: string }) {
     ...home.groupGoals.filter((g) => g.daily).map((g) => ({ id: g.id, title: g.title, run: groupRun(g, today, week) })),
   ].sort((a, b) => b.run - a.run);
   const shown = Math.min(at, runs.length - 1);
-  // Centered under the other two, until there's a fourth to sit beside it.
-  const streak = (key: string, label: string, detail: ReactNode, color: string) => (
-    <View key={key} style={[ui.row, { height: line, justifyContent: 'center' }]}>
-      <View style={{ flexShrink: 0 }}>
-        <Icon name="flame" n={30} color={color} />
-      </View>
-      <View style={{ flexShrink: 1 }}>
-        <Label kind="label" color={c.muted}>
-          {label}
-        </Label>
-        <View style={ui.row}>{detail}</View>
-      </View>
-    </View>
-  );
   if (!runs.length)
-    return (
-      <View style={{ width: '100%' }}>
-        {streak('none', 'Daily streak', <Label color={c.muted}>No daily goals yet</Label>, c.muted)}
-      </View>
-    );
+    return <Stat icon="flame" color={c.muted} label="Daily streak" detail="No daily goals yet" />;
   return (
-    <View style={{ width: '100%' }}>
+    <View style={[ui.row, ui.fill]}>
       <ScrollView
         testID="daily-streaks"
-        accessibilityLabel="Daily streaks"
+        accessibilityLabel={'Daily streaks, ' + (shown + 1) + ' of ' + runs.length}
         nestedScrollEnabled
         pagingEnabled
         showsVerticalScrollIndicator={false}
         scrollEventThrottle={32}
         onScroll={(e) => setAt(Math.max(0, Math.round(e.nativeEvent.contentOffset.y / line)))}
-        // The same room on both sides, so the dots don't push it off center.
-        style={{ height: line, flexGrow: 0, marginHorizontal: runs.length > 1 ? 16 : 0 }}
+        style={{ flex: 1, height: line }}
       >
-        {runs.map(({ id, title, run }, i) =>
-          streak(
-            id,
-            'Daily streak' + (runs.length > 1 ? ` · ${i + 1} of ${runs.length}` : ''),
-            <>
-              <View style={{ flexShrink: 0 }}>
-                <Label kind="heading">
-                  {run} {run === 1 ? 'day' : 'days'}
-                </Label>
-              </View>
-              <View style={{ flexShrink: 1 }}>
-                <Label lines={1} color={c.muted}>
-                  {title}
-                </Label>
-              </View>
-            </>,
-            c.daily,
-          ),
-        )}
+        {runs.map(({ id, title, run }) => (
+          <View key={id} style={{ height: line, flexDirection: 'row' }}>
+            <Stat icon="flame" color={c.daily} label="Daily streak" value={times(run, 'day')} detail={title} />
+          </View>
+        ))}
       </ScrollView>
       {runs.length > 1 && (
-        <View
-          aria-hidden
-          style={{ position: 'absolute', right: 0, top: 0, bottom: 0, justifyContent: 'center', gap: 4, pointerEvents: 'none' }}
-        >
+        <View aria-hidden style={{ gap: 4, marginRight: s.md }}>
           {runs.slice(0, 6).map(({ id }, i) => (
             <View
               key={id}
@@ -407,28 +403,21 @@ export function MeTab({
             )}
           </View>
         </View>
-        <View style={[ui.wrap, { paddingBottom: s.sm }]}>
-          {[false, true].map((personal) => {
-            const color = personal ? c.personal : c.shared;
-            const count = streak(personal ? home.streaks.private : home.streaks.shared, week);
-            return (
-              <View key={String(personal)} style={[ui.row, { flexGrow: 1 }]}>
-                <Icon name="flame" n={30} color={color} />
-                <View style={ui.tight}>
-                  <View style={ui.row}>
-                    {personal && <Icon name="lock" n={14} color={c.muted} />}
-                    <Label kind="label" color={c.muted}>
-                      {personal ? 'Private streak' : 'Public streak'}
-                    </Label>
-                  </View>
-                  <Label kind="heading">
-                    {count} {count === 1 ? 'week' : 'weeks'}
-                  </Label>
-                </View>
-              </View>
-            );
-          })}
-          <DailyStreaks home={home} week={week} />
+        <View style={[ui.tight, { paddingBottom: s.sm }]}>
+          <View style={ui.row}>
+            <Stat icon="flame" color={c.shared} label="Public streak" value={times(streak(home.streaks.shared, week), 'week')} />
+            <Stat private icon="flame" color={c.personal} label="Private streak" value={times(streak(home.streaks.private, week), 'week')} />
+          </View>
+          <View style={[ui.row, { minHeight: line }]}>
+            <DailyStreaks home={home} week={week} />
+            <Stat
+              icon="trophy"
+              color={home.reached ? c.success : c.muted}
+              label="Goals reached"
+              value={times(home.reached, 'time')}
+              detail="All time"
+            />
+          </View>
         </View>
         {coach && <Button label="Think through a new goal" onPress={coach} />}
         {!cards.length && <NoGoals home={home} week={week} add={add} />}

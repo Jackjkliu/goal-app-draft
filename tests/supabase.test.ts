@@ -126,7 +126,7 @@ test('home separates your goals from the ones pals share', async () => {
     'POST /storage/v1/object/sign/photos': {
       body: [{ path: id + '/a.jpg', signedURL: '/object/sign/photos/a?token=t', error: null }],
     },
-    'GET /rest/v1/active_weeks': { body: [{ week_start: '2026-12-28' }] },
+    'GET /rest/v1/active_weeks': { body: [{ week_start: '2026-12-28', reached: 2 }] },
     'GET /rest/v1/goals': {
       body: [
         {
@@ -145,7 +145,9 @@ test('home separates your goals from the ones pals share', async () => {
   });
   await assert.rejects(backend.home());
   await backend.join('x', 'June', '2026-12-28');
-  const { goals, pals, people } = await backend.home();
+  const { goals, pals, people, reached } = await backend.home();
+  // One on a goal that exists, and two kept from deleted ones.
+  assert.equal(reached, 3);
   // Someone from a group isn't a pal.
   assert.deepEqual(Object.values(people).map((p) => p.name), ['June', 'Mira', 'Group only']);
   assert.match(goals[0].checkIns[1].photo!.uri, /^https:.*token=t$/);

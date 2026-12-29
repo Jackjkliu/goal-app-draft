@@ -74,6 +74,8 @@ export type Home = {
   weeks: string[];
   // The same weeks, split by whether anyone else can see the goal.
   streaks: { shared: string[]; private: string[] };
+  // How many weekly targets you've met, including on goals you've since deleted.
+  reached: number;
   id: string;
   // People asking to be your pal, people you've asked, and people you've blocked.
   requests: { id: string; name: string }[];
@@ -269,7 +271,8 @@ export function practiceBackend(box: Box): Backend {
       const alone = goals.filter((g) => !g.sharedWith.length).flatMap((g) => g.checkIns.map((e) => e.week));
       const gone = weeks.filter((w) => !shared.includes(w) && !alone.includes(w));
       const streaks = { shared, private: [...alone, ...gone] };
-      const rest = { recovery: true, requests: [], asked: [], blocked: [], streaks, edits: {}, weeks, id: 'me', groups: [], groupInvites: [], groupGoals: [], notices: [] };
+      const reached = goals.flatMap((g) => g.checkIns).filter((e) => e.met).length;
+      const rest = { reached, recovery: true, requests: [], asked: [], blocked: [], streaks, edits: {}, weeks, id: 'me', groups: [], groupInvites: [], groupGoals: [], notices: [] };
       const people: Home['people'] = { me: { name: me?.username ?? '' } };
       if (!used) return { ...rest, goals, pals: [], people };
       people.mira = { name: practice.inviter };

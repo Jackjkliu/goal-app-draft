@@ -34,6 +34,9 @@ export type GroupInvite = { id: string; name: string; from: string; members: num
 
 export const mayEdit = (group: Group, me: string) => group.membersEdit || group.admin === me;
 export const active = (group: Group) => group.members.filter((m) => !m.left);
+// Members who have checked in that week.
+export const checkedIn = (group: Group, week: string) =>
+  active(group).map((m) => m.id).filter((id) => group.marks.some((k) => k.week === week && k.person === id));
 // Who was in the group that week. Later joiners don't change old results.
 const roster = (group: Group, week: string) =>
   group.members.filter((m) => m.joined <= week && (!m.left || m.left >= week)).map((m) => m.id);

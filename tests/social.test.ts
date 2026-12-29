@@ -363,6 +363,19 @@ test('a deleted goal’s weeks stay with the streak it counted toward', async ()
   assert.equal((await db.query('select * from active_weeks')).rows.length, 0);
 });
 
+test('reached targets are kept when their goal is deleted', async () => {
+  const kept = async () => (await as<{ n: number }>(june, 'select coalesce(sum(reached), 0)::int as n from active_weeks'))[0].n;
+  await checkIn(june, run);
+  await as(june, "insert into goals (id, title) values ($1, 'Diary')", [id(7)]);
+  for (const [n, met] of [[0, true], [1, false], [2, true]] as const)
+    await as(june, 'insert into entries (goal_id, week_start, met) values ($1, $2, $3)', [id(7), back(n), met]);
+  // Goals that still exist are counted from their check-ins.
+  assert.equal(await kept(), 0);
+  await as(june, 'delete from goals where id = $1', [id(7)]);
+  assert.equal(await kept(), 2);
+  await assert.rejects(as(june, 'update active_weeks set reached = 99'), no);
+});
+
 test('members share a group’s look, and nobody can borrow a photo to open it', async () => {
   const mine = (who: string, n: number) => `${who}/${id(n)}.jpg`;
   const look = (who: string, more: string) => as(who, `select edit_group($1, 'Small Steps', 'Pancakes'${more})`, [group]);
