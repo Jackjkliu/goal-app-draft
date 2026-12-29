@@ -106,12 +106,12 @@ export function ProfileForm({
   const [photo, setPhoto] = useState<Selection & { original?: string }>();
   const name = cleanName(text);
   const problem = name ? nameProblem(name) : null;
-  const pick = (banner: boolean) => choosePhoto((image, ratio) => setPhoto({ ...image, ratio, banner }));
+  const pick = (banner: boolean) => choosePhoto((image, ratio) => setPhoto({ ...image, ratio, frame: banner ? 'banner' : 'avatar' }));
   function adjust(banner: boolean) {
     const image = banner ? cover : avatar;
     if (!image?.crop) return pick(banner);
     const { uri, crop, original } = image;
-    setPhoto({ uri, crop, original, banner, ratio: (crop.width / crop.height) * (banner ? bannerRatio : 1) });
+    setPhoto({ uri, crop, original, frame: banner ? 'banner' : 'avatar', ratio: (crop.width / crop.height) * (banner ? bannerRatio : 1) });
   }
   if (photo)
     return (
@@ -119,9 +119,9 @@ export function ProfileForm({
         key={photo.uri}
         photo={photo}
         back={() => setPhoto(undefined)}
-        replace={() => pick(photo.banner)}
+        replace={() => pick(photo.frame === 'banner')}
         apply={(crop) => {
-          (photo.banner ? setCover : setAvatar)({ uri: photo.uri, crop, original: photo.original });
+          (photo.frame === 'banner' ? setCover : setAvatar)({ uri: photo.uri, crop, original: photo.original });
           setPhoto(undefined);
         }}
       />
@@ -186,18 +186,34 @@ export function Notices({
   notices,
   prompts,
   back,
+  readAll,
+  clear,
   open,
 }: {
   home: Home;
   notices: Notice[];
   prompts: Prompt[];
   back: () => void;
+  readAll: () => void;
+  clear: () => void;
   open: (notice: Notice) => void;
 }) {
   const c = usePalette();
+  const all = [...notices, ...prompts];
   return (
-    <Page title="Notifications" back={back}>
-      {!notices.length && !prompts.length && (
+    <Page
+      title="Notifications"
+      back={back}
+      controls={
+        all.length > 0 && (
+          <View style={[ui.wrap, { justifyContent: 'flex-end' }]}>
+            {all.some((n) => !n.read) && <Button label="Mark all as read" onPress={readAll} />}
+            <Button label="Clear all" onPress={clear} />
+          </View>
+        )
+      }
+    >
+      {!all.length && (
         <Label color={c.muted}>Nudges, shared goals and check-ins from your pals will appear here.</Label>
       )}
       <View style={ui.block}>

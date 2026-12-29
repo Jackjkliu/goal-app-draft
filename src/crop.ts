@@ -3,6 +3,15 @@ export type Crop = { x: number; y: number; width: number; height: number; zoom: 
 export type Point = { x: number; y: number };
 export const center = { x: 0.5, y: 0.5 };
 export const bannerRatio = 3;
+// The shapes a photo can be cropped to, and the longest side to save.
+export const frames = {
+  avatar: { ratio: 1, size: 512 },
+  banner: { ratio: bannerRatio, size: 1600 },
+  // About the shape of a photo card on a phone.
+  card: { ratio: 0.85, size: 1600 },
+  group: { ratio: 2.2, size: 1600 },
+};
+export type Frame = keyof typeof frames;
 export function fitPhoto(imageRatio: number, frameRatio: number): Crop {
   const width = Math.max(1, imageRatio / frameRatio);
   const height = Math.max(1, frameRatio / imageRatio);

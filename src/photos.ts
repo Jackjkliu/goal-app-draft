@@ -1,8 +1,8 @@
-import { bannerRatio, type Crop } from './crop';
+import { frames, type Crop, type Frame } from './crop';
 
 // Redraws a chosen photo as a smaller JPEG. A redrawn picture carries none of the
 // original's hidden details, such as where it was taken.
-export async function toJpeg(uri: string, crop?: Crop, banner = false): Promise<Blob> {
+export async function toJpeg(uri: string, crop?: Crop, frame: Frame = 'avatar'): Promise<Blob> {
   const image = new Image();
   // A saved photo comes from the server. Drawing it directly could lock the canvas.
   const saved = uri.startsWith('http') && (await fetch(uri, { cache: 'reload' }));
@@ -15,11 +15,11 @@ export async function toJpeg(uri: string, crop?: Crop, banner = false): Promise<
   const from = crop
     ? { x: (-crop.x / crop.width) * w, y: (-crop.y / crop.height) * h, w: w / crop.width, h: h / crop.height }
     : { x: 0, y: 0, w, h };
-  const longest = crop && !banner ? 512 : 1600;
+  const longest = crop ? frames[frame].size : 1600;
   const scale = Math.min(1, longest / Math.max(from.w, from.h));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(from.w * scale));
-  canvas.height = Math.max(1, Math.round(crop ? canvas.width / (banner ? bannerRatio : 1) : from.h * scale));
+  canvas.height = Math.max(1, Math.round(crop ? canvas.width / frames[frame].ratio : from.h * scale));
   const ctx = canvas.getContext('2d')!;
   // JPEG has no see-through pixels. Without this they turn black.
   ctx.fillStyle = 'white';

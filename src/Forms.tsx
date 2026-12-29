@@ -1,11 +1,13 @@
 import { Pressable } from './ui';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useState } from 'react';
-import { View, Alert } from 'react-native';
+import { View, Alert, StyleSheet } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import * as Picker from 'expo-image-picker';
 import { Artwork, Icon } from './Artwork';
 import { Label, Button, Field, Page, ui } from './ui';
-import { usePalette, goals, space as s, goalText } from './theme';
+import { cardColor, goals, goalText, inkOn, radius, space as s, usePalette } from './theme';
+import { ColorInput, hasPickers } from './PhonePickers';
 import type { Goal, Picture, getDraftData, Entry } from './data';
 import { groupConflict, privateGoal, toggle, saveEntry } from './goalRules';
 
@@ -148,9 +150,10 @@ export function ColorPicker({
   set: (color: Goal['color']) => void;
 }) {
   const c = usePalette();
+  const custom = value.startsWith('#');
   return (
-    <View style={ui.wrap}>
-      {(Object.keys(goals) as Goal['color'][]).map((color) => (
+    <View style={[ui.wrap, { gap: s.xs }]}>
+      {(Object.keys(goals) as (keyof typeof goals)[]).map((color) => (
         <Pressable
           key={color}
           accessibilityRole="button"
@@ -169,6 +172,38 @@ export function ColorPicker({
           )}
         </Pressable>
       ))}
+      {hasPickers && (
+        <View style={[ui.button, { width: 44, height: 44 }]}>
+          <Svg width={44} height={44} style={StyleSheet.absoluteFill}>
+            {Array.from({ length: 36 }, (_, i) => (
+              <Path
+                key={i}
+                d="M22 2.5A19.5 19.5 0 0 1 25.8 2.9"
+                transform={`rotate(${i * 10} 22 22)`}
+                stroke={`hsl(${i * 10}, 80%, 60%)`}
+                strokeWidth={5}
+              />
+            ))}
+          </Svg>
+          <View
+            style={{
+              width: 30,
+              height: 30,
+              borderRadius: radius.pill,
+              backgroundColor: custom ? cardColor(value) : c.raised,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Icon
+              name={custom ? 'check' : 'add'}
+              n={16}
+              color={custom ? inkOn(cardColor(value)) : c.text}
+            />
+          </View>
+          <ColorInput label="Any color" value={cardColor(value)} set={(color) => set(color as Goal['color'])} />
+        </View>
+      )}
     </View>
   );
 }

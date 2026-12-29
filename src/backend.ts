@@ -43,12 +43,16 @@ export type SharedGoal = {
   checkIns: CheckIn[];
   // Pal ids. Only filled in for your own goals.
   sharedWith: string[];
+  // The day its owner wants to reach it by, as YYYY-MM-DD.
+  finishBy?: string | null;
   // Whether the owner asked for ideas, and the ones so far, oldest first.
   ideasOpen?: boolean;
   ideas?: { id: string; person: string; text: string; votes: string[] }[];
 };
 export type ChatTurn = { role: 'user' | 'assistant'; content: string };
-export type GoalFields = { title: string; target: string; color: string; photo?: string | null };
+export type GoalFields = { title: string; target: string; color: string; photo?: string | null; finishBy?: string | null };
+// The photo is a saved file, or null for none.
+export type GroupFields = { name: string; description: string; prize: string; color: string; photo: string | null };
 export type Home = {
   goals: SharedGoal[];
   pals: { id: string; name: string }[];
@@ -130,9 +134,11 @@ export type Backend = {
   }): Promise<void>;
   // False once this pal has had five from you in a day.
   nudge(pal: string, note: { message: string; quote: string; photo: string | null }): Promise<boolean>;
-  readNotices(): Promise<void>;
-  createGroup(name: string, prize: string, week: string): Promise<string>;
-  editGroup(group: string, name: string, prize: string): Promise<void>;
+  // Marks one as read, or all of them.
+  readNotices(id?: Notice['id']): Promise<void>;
+  clearNotices(newest: number, keepNudges: boolean): Promise<void>;
+  createGroup(fields: GroupFields, week: string): Promise<string>;
+  editGroup(group: string, fields: GroupFields): Promise<void>;
   inviteToGroup(group: string, pal: string): Promise<void>;
   answerGroup(group: string, yes: boolean, week: string): Promise<void>;
   leaveGroup(group: string): Promise<void>;
@@ -180,6 +186,7 @@ export function practiceBackend(box: Box): Backend {
     editProfile: async ({ username }) => write({ me: { username } }),
     nudge: needsServer,
     readNotices: async () => {},
+    clearNotices: async () => {},
     createGroup: needsServer,
     editGroup: needsServer,
     inviteToGroup: needsServer,
@@ -232,14 +239,15 @@ export function practiceBackend(box: Box): Backend {
       };
       return { ...rest, people, goals: [...goals, theirs], pals: [{ id: 'mira', name: practice.inviter }] };
     },
-    async addGoal({ title, target, color }) {
+    async addGoal({ title, target, color, finishBy }) {
       const { goals = [] } = read();
       const id = 'goal-' + Math.random().toString(36).slice(2, 10);
-      const goal = { id, title, target, color, mine: true, owner: '', ownerId: 'me', checkIns: [], sharedWith: [] };
+      const goal = { id, title, target, color, finishBy, mine: true, owner: '', ownerId: 'me', checkIns: [], sharedWith: [] };
       write({ goals: [...goals, goal] });
       return id;
     },
-    editGoal: async (id, { title, target, color }) => change(id, () => ({ title, target, color })),
+    editGoal: async (id, { title, target, color, finishBy }) =>
+      change(id, (g) => ({ title, target, color, finishBy: finishBy === undefined ? g.finishBy : finishBy })),
     async checkIn(id, { photo: _, ...entry }) {
       change(id, (g) => ({ checkIns: [entry, ...g.checkIns.filter((c) => c.week !== entry.week)] }));
       write({ weeks: [...new Set([entry.week, ...(read().weeks ?? [])])] });

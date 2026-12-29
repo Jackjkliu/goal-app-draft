@@ -7,7 +7,7 @@ const member = (id: string, joined = last, left: string | null = null) => ({ id,
 const mark = (person: string, week: string, met = true) => ({ person, week, met, goal: null });
 const up = (owner: string, week: string, person: string) => ({ owner, week, person, kind: 'upvote' as const });
 const base: Group = {
-  id: 'g', name: 'Small Steps', prize: '', members: ['a', 'b', 'c'].map((id) => member(id)),
+  id: 'g', name: 'Small Steps', description: '', color: 'moss', prize: '', members: ['a', 'b', 'c'].map((id) => member(id)),
   marks: [], reactions: [], votes: [], myVotes: [], invited: [],
 };
 const points = (group: Group) => Object.fromEntries(standings(group, now).map((r) => [r.id, r.points]));

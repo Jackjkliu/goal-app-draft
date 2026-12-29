@@ -7,6 +7,24 @@ export function mondayOf(date: Date) {
   return new Date(local - sinceMonday * day).toISOString().slice(0, 10);
 }
 
+// Today's date on this device's calendar, as YYYY-MM-DD.
+export const dayOf = (date: Date) =>
+  new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())).toISOString().slice(0, 10);
+
+export function finishText(finishBy: string, today: string) {
+  const left = Math.round((Date.parse(finishBy) - Date.parse(today)) / day);
+  const when = new Date(finishBy).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: finishBy.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric',
+    timeZone: 'UTC',
+  });
+  if (left < 0) return 'Finish date was ' + when;
+  if (!left) return 'Finish by today';
+  const weeks = Math.round(left / 7);
+  return `Finish by ${when} · ${left < 14 ? left + (left === 1 ? ' day' : ' days') : weeks + ' weeks'} left`;
+}
+
 // Someone in an earlier time zone can still be in the week before.
 export const weeksAgo = (week: string, thisWeek: string) =>
   Math.max(0, Math.round((Date.parse(thisWeek) - Date.parse(week)) / (7 * day)));

@@ -9,7 +9,7 @@ import { Avatar, Person, Social, Bell } from './NetworkUI';
 import { Label, Button, Page, TabTitle, Pressable, ui, fadeIn } from './ui';
 import { Icon } from './Artwork';
 import type { Actions } from './Deck';
-import { space as s, usePalette, goals } from './theme';
+import { space as s, usePalette, cardColor } from './theme';
 
 export function Activity({
   data,
@@ -78,7 +78,7 @@ export function Activity({
                 onPress={() => actions.open(g)}
                 style={[
                   ui.row,
-                  { minHeight: 44, borderLeftWidth: 4, borderColor: goals[g.color], paddingLeft: s.md },
+                  { minHeight: 44, borderLeftWidth: 4, borderColor: cardColor(g.color), paddingLeft: s.md },
                 ]}
               >
                 <View style={ui.fill}>

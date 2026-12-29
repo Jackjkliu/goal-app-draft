@@ -25,7 +25,7 @@ import { Notifications } from './Notifications';
 import { Settings } from './Settings';
 import { useLocalProfile } from './LocalProfile';
 import { Page, Label, Button, Field, ui } from './ui';
-import { goals, photo, radius, space as s, usePalette } from './theme';
+import { cardColor, goals, photo, radius, space as s, usePalette } from './theme';
 
 function SaveSheet({ close, create }: { close: () => void; create: (name: string) => void }) {
   const [name, set] = useState('');
@@ -254,7 +254,7 @@ export function Goals({ initial, startTab }: { initial?: string; startTab?: Tab 
                 <View
                   style={[
                     ui.row,
-                    { borderLeftWidth: 4, borderLeftColor: goals[selected.color], paddingLeft: s.md },
+                    { borderLeftWidth: 4, borderLeftColor: cardColor(selected.color), paddingLeft: s.md },
                   ]}
                 >
                   <Label kind="title">{selected.title}</Label>

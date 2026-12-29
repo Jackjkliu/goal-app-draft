@@ -1,5 +1,6 @@
 import { useColorScheme } from 'react-native';
 import { createContext, useContext } from 'react';
+import { goalText } from './colors';
 
 const dark = {
   bg: '#12110F',
@@ -28,7 +29,7 @@ const light = {
   bg: '#F7F2E8',
   surface: '#FFFDF8',
   raised: '#EBE4D7',
-  text: '#1D1A16',
+  text: goalText,
   muted: '#655E54',
   ember: '#B23F17',
   aurora: '#136A7A',
@@ -47,18 +48,12 @@ const light = {
   rose: '#A12B67',
   slate: '#495B74',
 };
-export const goals = {
-  moss: '#A3BC7F',
-  sky: '#8CC8E8',
-  butter: '#EBD583',
-  rose: '#E6A9BC',
-  clay: '#D08F78',
-  lilac: '#B9A9E0',
-};
-export const goalText = light.text;
+export * from './colors';
 export const starlight = { rim: '#AB641B', face: '#FBC75E', glint: '#FFF1B8', shadow: '#DF8B32' };
 export const photo = {
   ink: light.surface,
+  // Even and dark enough for small white text on a bright photo.
+  veil: '#12110FA3',
   shade: ['#12110F05', '#12110F50', '#12110FF5'] as const,
   scrim: '#12110F80',
   pine: '#203B35',

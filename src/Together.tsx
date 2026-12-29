@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
-import type { Backend, CheckInFields, GoalFields, Home, SharedGoal } from './backend';
+import type { Backend, CheckInFields, GoalFields, Home, SharedGoal, Notice } from './backend';
 import { Artwork, Icon } from './Artwork';
 import { active, candidates } from './groupRules';
 import { Coach, coaching } from './Coach';
 import { Ideas } from './Ideas';
 import { PalPicker } from './PalPicker';
 import { Entries, Sharing, groupOf, type Audience as Watchers } from './SharedGoal';
-import type { Picture } from './data';
+import type { Frame } from './crop';
+import type { PhotoSource, Picture } from './data';
 import { practicing } from './connect';
 import { FirstGoal } from './FirstGoal';
-import { ColorPicker, Photo } from './Forms';
+import { Photo } from './Forms';
+import { CardLook, FinishBy, useBackground } from './GoalLook';
 import { InviteLink } from './InviteLink';
 import { inviteLink, inviteMessage } from './joinRules';
 import { Tabs, type Tab } from './Network';
@@ -41,19 +43,20 @@ import {
   audience,
   colorOf,
 } from './SharedTabs';
-import { goals as colors, space as s, usePalette, usePreferences } from './theme';
+import { cardColor, goals as colors, space as s, usePalette, usePreferences, type GoalColor } from './theme';
 import { useAction } from './useAction';
 import { Button, Field, Label, Page, Pressable, ui } from './ui';
-import { aimFor, mondayOf, streakRisk, targetFor } from './weeks';
+import { aimFor, dayOf, finishText, mondayOf, streakRisk, targetFor } from './weeks';
 
 const seenKey = 'goal-app.seen.v1';
 const introKey = 'goal-app.intro.v1';
 const promptKey = 'goal-app.prompts.v1';
+const clearedKey = 'goal-app.cleared.v1';
 const box = () => (practicing ? sessionStorage : localStorage);
 
 type Screen =
   | 'list' | 'new' | 'edit' | 'detail' | 'check' | 'deleteGoal'
-  | 'invite' | 'settings' | 'deleteAccount' | 'profile' | 'notices'
+  | 'invite' | 'settings' | 'deleteAccount' | 'profile' | 'notices' | 'clearNotices'
   | 'nudge' | 'removePal' | 'group' | 'groupForm' | 'groupGoal' | 'groupSettings'
   | 'person' | 'friends' | 'picker' | 'block' | 'report' | 'privacy' | 'recovery' | 'coach';
 
@@ -192,6 +195,8 @@ export function Together({
   }
 
   const [opened, setOpened] = useState<string[]>(() => JSON.parse(box().getItem(promptKey) ?? '[]'));
+  // Reminders cleared from the list. Weekly ones come back with the next week.
+  const [cleared, setCleared] = useState<string[]>(() => JSON.parse(box().getItem(clearedKey) ?? '[]'));
   function prompts(): Prompt[] {
     if (!home) return [];
     const mine = home.goals.filter((g) => g.mine);
@@ -225,7 +230,7 @@ export function Together({
             detail: 'Pick the check-in that stood out',
             open: () => openGroup(g.id, 'Vote'),
           });
-    return list.map((p) => ({ ...p, read: opened.includes(p.id) }));
+    return list.filter((p) => !cleared.includes(p.id)).map((p) => ({ ...p, read: opened.includes(p.id) }));
   }
   const reminders = prompts();
   const notices = (home?.notices ?? []).filter((n) => settings.nudges || n.kind !== 'nudge');
@@ -243,11 +248,20 @@ export function Together({
     : [];
 
   // Quiet: if this fails, they simply stay marked as new.
-  function readAll() {
-    const ids = reminders.map((p) => p.id);
+  function readPrompts(ids: string[]) {
     box().setItem(promptKey, JSON.stringify(ids));
     setOpened(ids);
-    if (home?.notices.some((n) => !n.read)) void backend.readNotices().then(refresh).catch(() => {});
+  }
+  function readNotice(id?: Notice['id']) {
+    if (home?.notices.some((n) => !n.read && (id === undefined || n.id === id)))
+      void backend.readNotices(id).then(refresh).catch(() => {});
+  }
+  async function clearAll() {
+    // Reads the list first, because saving can change it.
+    const ids = [...cleared, ...reminders.map((p) => p.id)];
+    if (notices.length) await backend.clearNotices(Math.max(...notices.map((n) => Number(n.id))), !settings.nudges);
+    box().setItem(clearedKey, JSON.stringify(ids));
+    setCleared(ids);
   }
   function go(next: Screen) {
     setMessage(undefined);
@@ -295,7 +309,7 @@ export function Together({
     try {
       for (const shot of shots) {
         if (shot && !shot.path) {
-          shot.path = await backend.addPhoto(await toJpeg(shot.uri, shot.crop, shot.banner));
+          shot.path = await backend.addPhoto(await toJpeg(shot.uri, shot.crop, shot.frame));
           added.push(shot.path);
         }
         paths.push(shot?.path ?? null);
@@ -331,7 +345,7 @@ export function Together({
             run(async () => {
               let id = '';
               await withPhotos([fields.shot], [], async ([photo]) => {
-                id = await backend.addGoal({ title: fields.title, target: fields.target, color: fields.color, photo });
+                id = await backend.addGoal({ title: fields.title, target: fields.target, color: fields.color, finishBy: fields.finishBy, photo });
               });
               setFirstTitle('');
               // The goal exists from here on, so a failure mustn't lead to making it twice.
@@ -361,6 +375,7 @@ export function Together({
           notice={notice}
           back={() => go('detail')}
           photo={goal.photo}
+          finishBy={goal.finishBy ?? undefined}
           save={({ shot, watchers: _, ...fields }) =>
             save(
               () =>
@@ -690,6 +705,9 @@ export function Together({
     if (screen === 'deleteGoal' && goal) {
       const count = goal.checkIns.length;
       const names = audience(goal, home!);
+      const inGroups = home!.groups
+        .filter((g) => g.members.some((m) => m.id === home!.id && !m.left && m.goal === goal.id))
+        .map((g) => g.name);
       const risk = home!.goals.filter((g) => g.mine).length === 1 && streakRisk(home!.weeks, week);
       return (
         <Page title="Delete goal" back={() => go('detail')}>
@@ -700,6 +718,11 @@ export function Together({
             deleted for good. You can’t undo this.
           </Label>
           {names.length > 0 && <Label>It will also disappear for {names.join(', ')}.</Label>}
+          {inGroups.length > 0 && (
+            <Label>
+              You’ll need to pick another goal in {inGroups.join(', ')}. Points you’ve earned there stay.
+            </Label>
+          )}
           {risk && <StreakRisk text={'This is your only goal. Without it, y' + risk.slice(1)} />}
           {notice}
           <Button primary label="Keep goal" disabled={busy} onPress={() => go('detail')} />
@@ -756,10 +779,15 @@ export function Together({
             </View>
           )}
           <View style={ui.tight}>
-            <View style={[ui.row, { borderLeftWidth: 4, borderLeftColor: colors[colorOf(goal)], paddingLeft: s.md }]}>
+            <View style={[ui.row, { borderLeftWidth: 4, borderLeftColor: cardColor(goal.color), paddingLeft: s.md }]}>
               <Label kind="title">{goal.title}</Label>
             </View>
             <Audience goal={goal} home={home!} />
+            {goal.finishBy && (
+              <Label kind="label" color={c.muted}>
+                {finishText(goal.finishBy, dayOf(new Date()))}
+              </Label>
+            )}
           </View>
           <View style={[ui.panel, { backgroundColor: c.surface }]}>
             <Label color={c.muted}>This week’s target</Label>
@@ -885,7 +913,7 @@ export function Together({
               shot?.crop && { uri: shot.uri, path: shot.original };
             return save(async () => {
               await withPhotos(
-                [avatar, cover && { ...cover, banner: true }, full(avatar), full(cover)],
+                [avatar, cover && { ...cover, frame: 'banner' as const }, full(avatar), full(cover)],
                 [me.avatar?.path, me.cover?.path, edits.avatar?.path, edits.cover?.path],
                 ([a, b, fullA, fullB]) =>
                   backend.editProfile({
@@ -911,16 +939,18 @@ export function Together({
           prompts={reminders.map((p) => ({
             ...p,
             open: () => {
-              readAll();
+              readPrompts([...opened, p.id]);
               p.open();
             },
           }))}
-          back={() => {
-            go('list');
-            readAll();
+          back={() => go('list')}
+          readAll={() => {
+            readPrompts(reminders.map((p) => p.id));
+            readNotice();
           }}
+          clear={() => go('clearNotices')}
           open={(n) => {
-            readAll();
+            readNotice(n.id);
             if (n.goal) return openGoal(n.goal);
             if (home!.groups.some((g) => g.id === n.group)) return openGroup(n.group!);
             // An invite or a request is answered in Network.
@@ -929,6 +959,19 @@ export function Together({
             go('list');
           }}
         />
+      );
+    if (screen === 'clearNotices')
+      return (
+        <Page title="Clear notifications" back={() => go('notices')}>
+          <Label kind="title">Are you sure?</Label>
+          <Label>This removes every notification from your list. You can’t undo this.</Label>
+          <Label color={c.muted}>
+            Goals and check-ins stay. Pal requests and group invites you haven’t answered will still be in Network.
+          </Label>
+          {notice}
+          <Button primary label="Keep them" disabled={busy} onPress={() => go('notices')} />
+          <Button label="Clear all" disabled={busy} onPress={() => save(clearAll, 'notices')} />
+        </Page>
       );
     if (screen === 'nudge' && pal)
       return (
@@ -984,16 +1027,18 @@ export function Together({
           busy={busy}
           notice={notice}
           back={() => go(group ? 'groupSettings' : 'list')}
-          save={(name, prize) =>
+          color={palette[(home!.groups.length + 1) % palette.length]}
+          save={(fields, picture) =>
             save(
-              async () => {
-                if (group) await backend.editGroup(group.id, name, prize);
-                else {
-                  setGroupId(await backend.createGroup(name, prize, week));
-                  setGroupTab('Feed');
-                  setOrigins({ ...origins, group: 'list' });
-                }
-              },
+              () =>
+                withPhotos([picture && { ...picture, frame: 'group' }], [group?.photo?.path], async ([photo]) => {
+                  if (group) await backend.editGroup(group.id, { ...fields, photo });
+                  else {
+                    setGroupId(await backend.createGroup({ ...fields, photo }, week));
+                    setGroupTab('Feed');
+                    setOrigins({ ...origins, group: 'list' });
+                  }
+                }),
               group ? 'group' : 'groupSettings',
             )
           }
@@ -1192,7 +1237,7 @@ export function Together({
   );
 }
 
-type Shot = ProfileShot & { banner?: boolean };
+type Shot = ProfileShot & { frame?: Frame };
 const shotOf = (image?: Picture): Shot | undefined => (image && 'uri' in image ? { ...image } : undefined);
 
 type FormProps = { busy: boolean; notice: ReactNode; back: () => void };
@@ -1215,18 +1260,27 @@ function GoalForm({
   started?: boolean;
   title: string;
   target?: string;
-  color: keyof typeof colors;
-  photo?: Picture;
+  color: GoalColor;
+  photo?: PhotoSource;
+  finishBy?: string;
   save: (fields: Omit<GoalFields, 'photo'> & { shot?: Shot; watchers: Watchers }) => void;
 }) {
   const [watchers, setWatchers] = useState<Watchers>({ pals: [], groups: [] });
-  const [photo, setPhoto] = useState(initial.photo);
+  const background = useBackground(initial.photo);
+  const [finishBy, setFinishBy] = useState(initial.finishBy);
   const [title, setTitle] = useState(initial.title);
   const [target, setTarget] = useState(initial.target ?? '');
   const [color, setColor] = useState(initial.color);
+  const c = usePalette();
+  if (background.cropping) return background.cropping;
   return (
     <Page title={exists ? 'Edit goal' : 'Add goal'} back={back}>
       <Field label="My goal" placeholder="What do you want to achieve?" value={title} set={setTitle} />
+      {!exists && (
+        <Label kind="label" color={c.muted}>
+          A goal can take as long as you need. You’ll set a small target and check in each week.
+        </Label>
+      )}
       {!started && (
         <Field
           label="This week’s target"
@@ -1235,18 +1289,15 @@ function GoalForm({
           set={setTarget}
         />
       )}
-      <View style={ui.tight}>
-        <Label>Card color</Label>
-        <ColorPicker value={color} set={setColor} />
-      </View>
-      {!practicing && <Photo image={photo} set={setPhoto} />}
+      <FinishBy value={finishBy} set={setFinishBy} />
+      <CardLook title={title} color={color} setColor={setColor} background={practicing ? undefined : background} />
       {home && <Sharing home={home} value={watchers} set={setWatchers} />}
       {notice}
       <Button
         primary
         label={exists ? 'Save changes' : 'Create goal'}
         disabled={busy || !title.trim()}
-        onPress={() => save({ title: title.trim(), target: target.trim(), color, shot: shotOf(photo), watchers })}
+        onPress={() => save({ title: title.trim(), target: target.trim(), color, finishBy: finishBy ?? null, shot: background.photo && { ...background.photo, frame: 'card' }, watchers })}
       />
     </Page>
   );

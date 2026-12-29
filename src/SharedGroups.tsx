@@ -1,23 +1,24 @@
 import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
-import type { Home } from './backend';
+import type { GroupFields, Home } from './backend';
 import { Artwork, Icon } from './Artwork';
 import {
   active,
   candidates,
   isValidated,
   leaders,
-  nearby,
   responses,
   standings,
   type Group,
 } from './groupRules';
+import type { Goal, PhotoSource } from './data';
+import { Backdrop, CardLook, useBackground } from './GoalLook';
 import { ReactionButton } from './Groups';
 import { cleanName, nameProblem } from './joinRules';
 import { Switcher } from './NetworkUI';
 import type { Reaction } from './rules';
 import { Face, Who } from './SharedPeople';
-import { radius, space as s, usePalette } from './theme';
+import { cardColor, inkOn, isGoalColor, photo as shade, radius, space as s, usePalette } from './theme';
 import { Button, Field, Label, Page, Pressable, ui } from './ui';
 import { weekLabel, weeksAgo } from './weeks';
 
@@ -30,24 +31,22 @@ const summary = (group: Group, week: string) => {
   return done + ' of ' + ids.length + ' checked in this week';
 };
 
-function Board({ home, week, group, preview }: Base & { group: Group; preview?: boolean }) {
+function Board({ home, week, group }: Base & { group: Group }) {
   const c = usePalette();
   const all = standings(group, week);
   const max = Math.max(1, all[0]?.points ?? 1);
   const inks = [c.text, c.success, c.ember];
   return (
     <View style={ui.tight}>
-      {!preview && (
-        <View style={ui.wrap}>
-          {['Check-in', 'Target validated', 'Vote win'].map((label, i) => (
-            <View key={label} style={ui.row}>
-              <View style={{ width: 10, height: 6, borderRadius: 3, backgroundColor: inks[i] }} />
-              <Label kind="label">{label}</Label>
-            </View>
-          ))}
-        </View>
-      )}
-      {(preview ? nearby(all, home.id) : all).map(({ id, rank, points, segments }) => (
+      <View style={ui.wrap}>
+        {['Check-in', 'Target validated', 'Vote win'].map((label, i) => (
+          <View key={label} style={ui.row}>
+            <View style={{ width: 10, height: 6, borderRadius: 3, backgroundColor: inks[i] }} />
+            <Label kind="label">{label}</Label>
+          </View>
+        ))}
+      </View>
+      {all.map(({ id, rank, points, segments }) => (
         <View
           key={id}
           style={{
@@ -61,20 +60,10 @@ function Board({ home, week, group, preview }: Base & { group: Group; preview?: 
             <View style={{ minWidth: 20 }}>
               <Label color={c.muted}>{rank}</Label>
             </View>
-            {preview ? (
-              <>
-                <Face person={personOf(home, id)} n={32} />
-                <View style={ui.fill}>
-                  <Label lines={1}>{nameOf(home, id)}</Label>
-                </View>
-              </>
-            ) : (
-              <Who home={home} id={id} n={32} />
-            )}
+            <Who home={home} id={id} n={32} />
             <Label kind="heading">{points}</Label>
           </View>
-          {!preview && (
-            <View
+          <View
               accessible
               accessibilityLabel={`${segments[0]} check-in points, ${segments[1]} target points, ${segments[2]} vote points`}
               style={{ flexDirection: 'row', height: 5, borderRadius: 3, overflow: 'hidden', marginLeft: 28 }}
@@ -83,11 +72,53 @@ function Board({ home, week, group, preview }: Base & { group: Group; preview?: 
                 <View key={i} style={{ width: `${(amount / max) * 100}%`, backgroundColor: inks[i] }} />
               ))}
             </View>
-          )}
         </View>
       ))}
     </View>
   );
+}
+
+// The colored or photo part of a group. Kept short so several fit on a screen.
+function Banner({ group, children }: { group: Pick<Group, 'color' | 'photo'>; children: (ink: string) => ReactNode }) {
+  const card = cardColor(group.color);
+  const picture = group.photo?.uri ? group.photo : undefined;
+  return (
+    <View
+      style={{
+        borderRadius: radius.card,
+        overflow: 'hidden',
+        backgroundColor: card,
+        padding: s.side,
+        gap: s.sm,
+        minHeight: 112,
+        justifyContent: 'space-between',
+      }}
+    >
+      {picture && <Backdrop picture={picture} even />}
+      {children(picture ? shade.ink : inkOn(card))}
+    </View>
+  );
+}
+function Faces({ home, group }: { home: Home; group: Group }) {
+  return (
+    <View style={{ flexDirection: 'row' }}>
+      {active(group)
+        .slice(0, 5)
+        .map((m, i) => (
+          <View key={m.id} style={{ marginLeft: i ? -8 : 0 }}>
+            <Face person={personOf(home, m.id)} n={28} />
+          </View>
+        ))}
+    </View>
+  );
+}
+// Such as "You’re 2nd".
+function place(group: Group, week: string, me: string) {
+  const row = standings(group, week).find((r) => r.id === me);
+  if (!row) return '';
+  const { rank } = row;
+  const teen = rank % 100 > 10 && rank % 100 < 14;
+  return 'You’re ' + rank + ((!teen && ['th', 'st', 'nd', 'rd'][rank % 10]) || 'th');
 }
 
 export function GroupList({
@@ -108,7 +139,16 @@ export function GroupList({
     <View style={ui.block}>
       {home.groupInvites.map((g) => (
         <View key={g.id} style={[ui.panel, { backgroundColor: c.surface }]}>
-          <Label kind="title">{g.name}</Label>
+          <Banner group={g}>
+            {(ink) => (
+              <>
+                <Label kind="title" color={ink}>
+                  {g.name}
+                </Label>
+                {!!g.description && <Label color={ink}>{g.description}</Label>}
+              </>
+            )}
+          </Banner>
           <Label color={c.muted}>
             {g.from} invited you. {g.members} {g.members === 1 ? 'member' : 'members'} so far. Everyone in the
             group will see your name and picture.
@@ -131,16 +171,34 @@ export function GroupList({
           accessibilityRole="button"
           accessibilityLabel={'Open ' + g.name}
           onPress={() => open(g.id)}
-          style={[ui.panel, { backgroundColor: c.surface }]}
         >
-          <View style={ui.row}>
-            <View style={ui.fill}>
-              <Label kind="title">{g.name}</Label>
-            </View>
-            <Icon name="right" color={c.muted} />
-          </View>
-          <Label color={c.muted}>{summary(g, week)}</Label>
-          <Board home={home} week={week} group={g} preview />
+          <Banner group={g}>
+            {(ink) => (
+              <>
+                <View style={ui.row}>
+                  <View style={ui.fill}>
+                    <Label kind="title" lines={2} color={ink}>
+                      {g.name}
+                    </Label>
+                  </View>
+                  <Icon name="right" color={ink} />
+                </View>
+                {!!g.description && (
+                  <Label lines={1} color={ink}>
+                    {g.description}
+                  </Label>
+                )}
+                <View style={ui.row}>
+                  <Faces home={home} group={g} />
+                  <View style={ui.fill}>
+                    <Label kind="label" color={ink}>
+                      {[summary(g, week), active(g).length > 1 && place(g, week, home.id)].filter(Boolean).join(' · ')}
+                    </Label>
+                  </View>
+                </View>
+              </>
+            )}
+          </Banner>
         </Pressable>
       ))}
       <Button primary={!home.groups.length} icon="add" label="New group" onPress={create} />
@@ -150,21 +208,28 @@ export function GroupList({
 
 export function GroupForm({
   group,
+  color: first,
   busy,
   notice,
   back,
   save,
 }: {
   group?: Group;
+  // The color a new group starts with.
+  color: Goal['color'];
   busy: boolean;
   notice: ReactNode;
   back: () => void;
-  save: (name: string, prize: string) => void;
+  save: (fields: Omit<GroupFields, 'photo'>, photo?: PhotoSource) => void;
 }) {
   const [text, setText] = useState(group?.name ?? '');
+  const [description, setDescription] = useState(group?.description ?? '');
+  const [color, setColor] = useState<Goal['color']>(group && isGoalColor(group.color) ? group.color : first);
+  const background = useBackground(group?.photo, 'group');
   const [prize, setPrize] = useState(group?.prize ?? '');
   const name = cleanName(text);
   const problem = name ? nameProblem(name) : null;
+  if (background.cropping) return background.cropping;
   return (
     <Page title={group ? 'Edit group' : 'New group'} back={back}>
       <Field label="Group name" placeholder="Sunday Club" value={text} set={setText} max={60} multi={false} />
@@ -174,18 +239,26 @@ export function GroupForm({
         </View>
       )}
       <Field
+        label="Group description (optional)"
+        placeholder="Ex. We keep each other moving every week"
+        value={description}
+        set={setDescription}
+        max={300}
+      />
+      <Field
         label="Prize (optional)"
-        placeholder="The winner picks our next brunch spot"
+        placeholder="Ex. The winner picks our next brunch spot"
         value={prize}
         set={setPrize}
         max={300}
       />
+      <CardLook title={name} empty="Your group" color={color} setColor={setColor} background={background} />
       {notice}
       <Button
         primary
         label={group ? 'Save group' : 'Create group'}
         disabled={busy || !name || !!problem}
-        onPress={() => save(name, prize.trim())}
+        onPress={() => save({ name, description: description.trim(), prize: prize.trim(), color }, background.photo)}
       />
     </Page>
   );
@@ -307,6 +380,14 @@ export function GroupPage({
       scrollKey={tab}
     >
       {notice}
+      <Banner group={group}>
+        {(ink) => (
+          <>
+            <Label color={ink}>{group.description || summary(group, week)}</Label>
+            <Faces home={home} group={group} />
+          </>
+        )}
+      </Banner>
       {tab === 'Feed' && (
         <>
           <View style={[ui.panel, { backgroundColor: c.surface }]}>
@@ -466,7 +547,7 @@ export function GroupSettings({
           );
         })}
       </View>
-      <Button label="Edit name and prize" icon="edit" onPress={edit} />
+      <Button label="Edit group details" icon="edit" onPress={edit} />
       <Button label="Leave group" onPress={() => ask(true)} />
     </Page>
   );
@@ -498,6 +579,11 @@ export function GroupGoal({
         {group.name} will see this goal, its target and your check-ins from this week on. Earlier weeks stay
         private.
       </Label>
+      {mine.length > 0 && home.groups.length > 1 && (
+        <Label color={c.muted}>
+          You can use the same goal in several groups. One check-in counts in all of them.
+        </Label>
+      )}
       {notice}
       {mine.map((g) => (
         <Button
@@ -509,7 +595,12 @@ export function GroupGoal({
           onPress={() => pick(g.id)}
         />
       ))}
-      {!mine.length && <Button primary label="Add your first goal" onPress={add} />}
+      <Button
+        primary={!mine.length}
+        icon="add"
+        label={mine.length ? 'Add another goal' : 'Add your first goal'}
+        onPress={add}
+      />
       {current && (
         <>
           <Label color={c.muted}>Taking your goal out hides its check-ins. Points you’ve earned stay.</Label>

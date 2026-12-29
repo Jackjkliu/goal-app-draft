@@ -1,3 +1,4 @@
+import type { Photo } from './backend';
 import { mayVote, scoreWeek, validated, type Reaction } from './rules.ts';
 
 // A mark says someone checked in that week. It outlives the goal it came from.
@@ -6,6 +7,10 @@ export type Member = { id: string; goal: string | null; joined: string; left: st
 export type Group = {
   id: string;
   name: string;
+  // Empty when nobody has written one.
+  description: string;
+  color: string;
+  photo?: Photo;
   prize: string;
   members: Member[];
   marks: Mark[];
@@ -15,7 +20,10 @@ export type Group = {
   // Pals who were asked and haven't answered.
   invited: string[];
 };
-export type GroupInvite = { id: string; name: string; from: string; members: number };
+export type GroupInvite = { id: string; name: string; from: string; members: number } & Pick<
+  Group,
+  'description' | 'color' | 'photo'
+>;
 
 export const active = (group: Group) => group.members.filter((m) => !m.left);
 // Who was in the group that week. Later joiners don't change old results.

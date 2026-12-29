@@ -10,12 +10,11 @@ import { Bell, Switcher } from './NetworkUI';
 import { Identity } from './ProfileEditor';
 import { Reactions, groupOf } from './SharedGoal';
 import { Face, Who } from './SharedPeople';
-import { goals as colors, radius, space as s, usePalette } from './theme';
+import { cardColor, isGoalColor, radius, space as s, usePalette } from './theme';
 import { Button, Label, Pressable, TabTitle, fadeIn, ui } from './ui';
-import { streak, streakRisk, targetFor, weekLabel, weeksAgo } from './weeks';
+import { dayOf, finishText, streak, streakRisk, targetFor, weekLabel, weeksAgo } from './weeks';
 
-export const colorOf = (goal: { color: string }) =>
-  goal.color in colors ? (goal.color as Goal['color']) : 'moss';
+export const colorOf = (goal: { color: string }): Goal['color'] => (isGoalColor(goal.color) ? goal.color : 'moss');
 // The pals and groups that can see one of your goals.
 export const audience = (goal: SharedGoal, home: Home) => [
   ...home.pals.filter((p) => goal.sharedWith.includes(p.id)).map((p) => p.name),
@@ -30,6 +29,7 @@ const asCard = (goal: SharedGoal, home: Home, week: string): Goal => ({
   title: goal.title,
   target: targetFor(goal, week),
   color: colorOf(goal),
+  finish: goal.finishBy ? finishText(goal.finishBy, dayOf(new Date())) : undefined,
   image: goal.photo?.uri ? goal.photo : undefined,
   pals: audience(goal, home),
   groups: [],
@@ -185,7 +185,7 @@ export function GoalsTab({
                 <View
                   style={[
                     ui.row,
-                    { minHeight: 44, borderLeftWidth: 4, borderColor: colors[colorOf(g)], paddingLeft: s.md },
+                    { minHeight: 44, borderLeftWidth: 4, borderColor: cardColor(g.color), paddingLeft: s.md },
                   ]}
                 >
                   <View style={ui.fill}>
@@ -431,7 +431,7 @@ export function NetworkTab({
                     onPress={() => open(g.id)}
                     style={[
                       ui.row,
-                      { minHeight: 44, borderLeftWidth: 4, borderColor: colors[colorOf(g)], paddingLeft: s.md },
+                      { minHeight: 44, borderLeftWidth: 4, borderColor: cardColor(g.color), paddingLeft: s.md },
                     ]}
                   >
                     <View style={ui.fill}>
@@ -494,7 +494,7 @@ export function TheirGoals({ home, id, week, open }: { home: Home; id: string; w
           accessibilityRole="button"
           accessibilityLabel={'Open ' + g.title}
           onPress={() => open(g.id)}
-          style={[ui.row, { minHeight: 44, borderLeftWidth: 4, borderColor: colors[colorOf(g)], paddingLeft: s.md }]}
+          style={[ui.row, { minHeight: 44, borderLeftWidth: 4, borderColor: cardColor(g.color), paddingLeft: s.md }]}
         >
           <View style={ui.fill}>
             <Label kind="heading">{g.title}</Label>

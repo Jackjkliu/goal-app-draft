@@ -116,13 +116,13 @@ export function ProfileEditor({
   const [cover, setCover] = useState(data.cover);
   const [photo, setPhoto] = useState<Selection>();
   function pick(banner: boolean) {
-    choosePhoto((image, ratio) => setPhoto({ ...image, ratio, banner }));
+    choosePhoto((image, ratio) => setPhoto({ ...image, ratio, frame: banner ? 'banner' : 'avatar' }));
   }
   function adjust(banner: boolean) {
     const image = banner ? cover : avatar;
     if (!image || !('uri' in image) || !image.crop) return pick(banner);
     const { crop } = image;
-    setPhoto({ ...image, banner, ratio: (crop.width / crop.height) * (banner ? bannerRatio : 1) });
+    setPhoto({ ...image, frame: banner ? 'banner' : 'avatar', ratio: (crop.width / crop.height) * (banner ? bannerRatio : 1) });
   }
   if (photo)
     return (
@@ -130,9 +130,9 @@ export function ProfileEditor({
         key={photo.uri}
         photo={photo}
         back={() => setPhoto(undefined)}
-        replace={() => pick(photo.banner)}
+        replace={() => pick(photo.frame === 'banner')}
         apply={(crop) => {
-          const update = photo.banner ? setCover : setAvatar;
+          const update = photo.frame === 'banner' ? setCover : setAvatar;
           update({ uri: photo.uri, file: photo.file, crop });
           setPhoto(undefined);
         }}

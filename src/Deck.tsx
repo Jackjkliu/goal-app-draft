@@ -15,7 +15,7 @@ import Animated, {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Artwork, Icon } from './Artwork';
 import { ui, Label, Button, TabTitle } from './ui';
-import { usePalette, goals, goalText, photo, space as s, radius } from './theme';
+import { usePalette, cardColor, contrast, goalText, inkOn, photo, space as s, radius } from './theme';
 import type { Goal } from './data';
 import { privateGoal, streak } from './goalRules';
 
@@ -52,7 +52,10 @@ export function Card({
   const c = usePalette();
   const [top, setTop] = useState(0);
   const reduced = useReducedMotion();
-  const ink = list ? c.text : g.image ? photo.ink : goalText;
+  const ink = list ? c.text : g.image ? photo.ink : inkOn(cardColor(g.color));
+  // The main button is only solid where it stands out from the card.
+  const solid =
+    list || (c.isDark ? !!g.image || contrast(c.text, cardColor(g.color)) > 1.25 : ink === goalText);
   const current = g.entries.find((e) => e.week === 0);
   const inset = Math.min(index, 5) * 10 + 4;
   const stack = !list && !reduced;
@@ -67,7 +70,7 @@ export function Card({
       onLayout={web ? undefined : (e) => setTop(e.nativeEvent.layout.y)}
       style={[
         {
-          backgroundColor: list ? c.surface : goals[g.color],
+          backgroundColor: list ? c.surface : cardColor(g.color),
           borderRadius: radius.card,
           overflow: 'hidden',
         },
@@ -105,7 +108,7 @@ export function Card({
                 height: 14,
                 width: 14,
                 borderRadius: 7,
-                backgroundColor: goals[g.color],
+                backgroundColor: cardColor(g.color),
                 borderWidth: 1,
                 borderColor: c.muted,
               }}
@@ -119,6 +122,11 @@ export function Card({
         <Label kind={list ? 'heading' : 'title'} color={ink} lines={list ? 2 : 3}>
           {g.title}
         </Label>
+        {!!g.finish && (
+          <Label kind="label" color={ink}>
+            {g.finish}
+          </Label>
+        )}
         {!!g.target && (
           <View style={{ gap: s.xs }}>
             <Label kind="label" color={ink}>
@@ -135,7 +143,7 @@ export function Card({
       >
         {!g.target && <Button label="Set weekly target" onPress={() => actions.edit(g)} />}
         <Button
-          primary={list || !g.image || c.text !== goalText}
+          primary={solid}
           label={label}
           icon={current ? 'check' : undefined}
           onPress={() => actions.check(g)}

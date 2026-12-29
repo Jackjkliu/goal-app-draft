@@ -46,7 +46,7 @@ beforeEach(async () => {
 test('an invited pal sees the group’s name, and nothing inside until they accept', async () => {
   const before = await groups(ian);
   assert.deepEqual(before.groups, []);
-  assert.deepEqual(before.invites, [{ id: group, name: 'Small Steps', from: 'June', members: 1 }]);
+  assert.deepEqual(before.invites, [{ id: group, name: 'Small Steps', description: '', color: 'moss', photo: null, from: 'June', members: 1 }]);
   assert.equal((await as(ian, 'select * from group_members')).length, 0);
   await answer(ian);
   assert.equal((await groups(ian)).groups[0].members.length, 2);
@@ -356,4 +356,63 @@ test('a deleted goal’s weeks stay with the streak it counted toward', async ()
   await as(ian, 'select delete_account()');
   await as(june, 'select delete_account()');
   assert.equal((await db.query('select * from active_weeks')).rows.length, 0);
+});
+
+test('members share a group’s look, and nobody can borrow a photo to open it', async () => {
+  const mine = (who: string, n: number) => `${who}/${id(n)}.jpg`;
+  const look = (who: string, more: string) => as(who, `select edit_group($1, 'Small Steps', 'Pancakes'${more})`, [group]);
+  const opens = async (who: string, file: string) =>
+    (await as<{ ok: boolean }>(who, 'select private.photo_shown_to_me($1) as ok', [file]))[0].ok;
+  const now = async () =>
+    (await as<Record<string, string | null>>(june, 'select description, color, photo from groups'))[0];
+  await look(june, `, 'Tiny wins', '#123456', '${mine(june, 8)}'`);
+  // Eunice is invited, so she sees it. The older app leaves the look alone.
+  assert.equal(await opens(eunice, mine(june, 8)), true);
+  await as(ian, 'select answer_group_invite($1, true, $2)', [group, week]);
+  await look(ian, '');
+  assert.deepEqual(await now(), { description: 'Tiny wins', color: '#123456', photo: mine(june, 8) });
+  // Ian can keep June's photo, but not point at another of her files.
+  await look(ian, `, 'Small wins', 'sky', '${mine(june, 8)}'`);
+  await assert.rejects(look(ian, `, '', 'sky', '${mine(june, 9)}'`), /Not your photo/);
+  await assert.rejects(
+    as(ian, "select create_group('Mine', '', $1, photo => $2)", [week, mine(june, 9)]),
+    /Not your photo/,
+  );
+  await look(ian, ", '', 'sky', ''");
+  assert.deepEqual(await now(), { description: '', color: 'sky', photo: null });
+  assert.equal(await opens(eunice, mine(june, 8)), false);
+  await as(eunice, 'select answer_group_invite($1, false, $2)', [group, week]);
+  await assert.rejects(look(eunice, ''), /Not in this group/);
+});
+
+test('one goal can count in several groups, and deleting it keeps the points in each', async () => {
+  const [{ g: other }] = await as<{ g: string }>(june, "select create_group('Book Club', '', $1) as g", [week]);
+  for (const g of [group, other]) await as(june, 'select set_group_goal($1, $2, $3)', [g, run, week]);
+  await checkIn(june, run);
+  const state = async () =>
+    (await groups(june)).groups
+      .map((g: { members: { goal: string | null }[]; marks: { goal: string | null }[] }) => [
+        g.members[0].goal,
+        g.marks.map((m) => m.goal),
+      ]);
+  assert.deepEqual(await state(), [[run, [run]], [run, [run]]]);
+  await as(june, 'delete from goals where id = $1', [run]);
+  assert.deepEqual(await state(), [[null, [null]], [null, [null]]]);
+});
+
+test('clearing notifications empties only your own list, up to what was on screen', async () => {
+  const list = async (who: string) =>
+    (await as<{ id: string; kind: string }>(who, 'select id::text, kind from notices order by notices.id'));
+  await as(june, "select send_nudge($1, 'Hi', '')", [ian]);
+  const [invited, nudged] = (await list(ian)).slice(-2);
+  assert.deepEqual([invited.kind, nudged.kind], ['group_invite', 'nudge']);
+  await as(ian, 'select clear_notices($1, true)', [nudged.id]);
+  assert.deepEqual(await list(ian), [nudged]);
+  await as(ian, 'select clear_notices($1, false)', [invited.id]);
+  assert.deepEqual(await list(ian), [nudged]);
+  await as(ian, 'select clear_notices($1, false)', [nudged.id]);
+  assert.deepEqual(await list(ian), []);
+  assert.equal((await list(eunice)).length > 0, true);
+  // The invite itself is still waiting.
+  assert.equal((await groups(ian)).invites.length, 1);
 });

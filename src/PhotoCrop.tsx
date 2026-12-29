@@ -1,11 +1,11 @@
 import { useRef, useState } from 'react';
 import { View, type GestureResponderEvent, type ViewStyle } from 'react-native';
 import { Artwork } from './Artwork';
-import { bannerRatio, fitPhoto, movePhoto, type Crop, type Point } from './crop';
+import { fitPhoto, frames, movePhoto, type Crop, type Frame, type Point } from './crop';
 import { Button, Label, Page, ui } from './ui';
 import { radius, usePalette } from './theme';
 
-export type Selection = import('./data').PhotoSource & { ratio: number; banner: boolean };
+export type Selection = import('./data').PhotoSource & { ratio: number; frame: Frame };
 type Gesture = { start: Crop; point: Point; span: number; count: number };
 
 export function PhotoCrop({
@@ -20,13 +20,14 @@ export function PhotoCrop({
   replace: () => void;
 }) {
   const c = usePalette();
-  const aspectRatio = photo.banner ? bannerRatio : 1;
+  const round = photo.frame === 'avatar';
+  const aspectRatio = frames[photo.frame].ratio;
   const fit = fitPhoto(photo.ratio, aspectRatio);
   const [crop, setCrop] = useState(photo.crop ?? fit);
   const gesture = useRef<Gesture | null>(null);
-  const frame = useRef({ width: 1, height: 1 });
+  const box = useRef({ width: 1, height: 1 });
   function touch(e: GestureResponderEvent) {
-    const { width, height } = frame.current;
+    const { width, height } = box.current;
     const touches = e.nativeEvent.touches;
     const [a, b = a] = touches;
     if (!a) {
@@ -49,23 +50,23 @@ export function PhotoCrop({
     gesture.current = null;
   };
   return (
-    <Page title={photo.banner ? 'Adjust background' : 'Adjust picture'} back={back}>
+    <Page title={round ? 'Adjust picture' : 'Adjust background'} back={back}>
       <View style={{ alignItems: 'center' }}>
         <View
           testID="crop-frame"
           style={
             {
               width: '100%',
-              maxWidth: photo.banner ? undefined : 310,
+              maxWidth: round ? 310 : undefined,
               aspectRatio,
               backgroundColor: c.raised,
               overflow: 'hidden',
-              borderRadius: photo.banner ? radius.card : radius.pill,
+              borderRadius: round ? radius.pill : radius.card,
               touchAction: 'none',
             } as ViewStyle
           }
           onLayout={(e) => {
-            frame.current = e.nativeEvent.layout;
+            box.current = e.nativeEvent.layout;
           }}
           onStartShouldSetResponder={() => true}
           onResponderGrant={touch}

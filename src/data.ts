@@ -1,5 +1,5 @@
 import type { Audience, Reaction } from './rules';
-import type { goals } from './theme';
+import type { GoalColor } from './theme';
 
 export type Art = 'trail' | 'hills' | 'lake';
 export type PhotoBytes = { bytes: ArrayBuffer; type: string };
@@ -18,7 +18,8 @@ export type Goal = Audience & {
   id: string;
   title: string;
   target: string;
-  color: keyof typeof goals;
+  color: GoalColor;
+  finish?: string;
   image?: Picture;
   entries: Entry[];
   updated?: number;

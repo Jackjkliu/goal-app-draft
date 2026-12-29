@@ -2,6 +2,9 @@ import { createClient, type SupabaseClientOptions } from '@supabase/supabase-js'
 import type { Backend, Home, Notice, Photo, PhotoEdit, PhotoEdits } from './backend.ts';
 
 // This key ships inside the app, so it must be the one the database rules apply to.
+// The database keeps a photo's file name. The app needs a link to it.
+type Saved<T> = Omit<T, 'photo'> & { photo: string | null };
+
 export function isPublicKey(key: string) {
   if (key.startsWith('sb_publishable_')) return true;
   try {
@@ -117,12 +120,15 @@ export function supabaseBackend(
       const [goals, people, weeks, pals, social, notices, kept, known, codes] = await Promise.all([
         db
           .from('goals')
-          .select('id, title, target, color, photo, owner, entries(week_start, text, met, next, photo, entry_reactions(person, kind)), goal_shares(pal), ideas_open, goal_ideas(id, person, text, created_at, idea_votes(person))')
+          .select('id, title, target, color, photo, owner, entries(week_start, text, met, next, photo, entry_reactions(person, kind)), goal_shares(pal), finish_by, ideas_open, goal_ideas(id, person, text, created_at, idea_votes(person))')
           .order('created_at'),
         db.from('profiles').select('id, username, avatar, cover').order('username'),
         db.from('active_weeks').select('week_start, was_shared, was_private').order('week_start', { ascending: false }),
         db.from('pals').select('a, b'),
-        call('my_groups') as Promise<{ groups: Home['groups']; invites: Home['groupInvites'] }>,
+        call('my_groups') as Promise<{
+          groups: Saved<Home['groups'][number]>[];
+          invites: Saved<Home['groupInvites'][number]>[];
+        }>,
         call('my_notices') as Promise<(Omit<Notice, 'photo'> & { photo: string | null })[]>,
         db.from('photo_edits').select('edits'),
         call('my_people') as Promise<Pick<Home, 'requests' | 'asked' | 'blocked'>>,
@@ -140,6 +146,7 @@ export function supabaseBackend(
         ...goals.data.flatMap((g) => [g.photo, ...g.entries.map((e) => e.photo)]),
         ...people.data.flatMap((p) => [p.avatar, p.cover]),
         ...notices.map((n) => n.photo),
+        ...[...social.groups, ...social.invites].map((g) => g.photo),
         edits.avatar?.path ?? null,
         edits.cover?.path ?? null,
       ]);
@@ -167,8 +174,8 @@ export function supabaseBackend(
           people.data.map((p) => [p.id, { name: p.username, avatar: photo(p.avatar), cover: photo(p.cover) }]),
         ),
         edits: { avatar: full(edits.avatar), cover: full(edits.cover) },
-        groups: social.groups,
-        groupInvites: social.invites,
+        groups: social.groups.map((g) => ({ ...g, photo: photo(g.photo) })),
+        groupInvites: social.invites.map((g) => ({ ...g, photo: photo(g.photo) })),
         notices: notices.map((n) => ({ ...n, photo: photo(n.photo) })),
         pals: people.data.filter((p) => palIds.has(p.id)).map((p) => ({ id: p.id, name: p.username })),
         goals: goals.data.map((g) => ({
@@ -192,6 +199,7 @@ export function supabaseBackend(
             }))
             .sort((a, b) => b.week.localeCompare(a.week)),
           sharedWith: g.owner === who.id ? g.goal_shares.map((share) => share.pal) : [],
+          finishBy: g.finish_by,
           ideasOpen: g.ideas_open,
           ideas: [...g.goal_ideas]
             .sort((a, b) => a.created_at.localeCompare(b.created_at))
@@ -199,14 +207,15 @@ export function supabaseBackend(
         })),
       };
     },
-    async addGoal(fields) {
+    async addGoal({ finishBy, ...fields }) {
       const id = randomId();
-      const { error } = await db.from('goals').insert({ id, ...fields });
+      const { error } = await db.from('goals').insert({ id, ...fields, finish_by: finishBy });
       if (error) throw error;
       return id;
     },
-    async editGoal(goal, fields) {
-      const { error } = await db.from('goals').update(fields).eq('id', goal);
+    // An undefined finishBy leaves the date as it was.
+    async editGoal(goal, { finishBy, ...fields }) {
+      const { error } = await db.from('goals').update({ ...fields, finish_by: finishBy }).eq('id', goal);
       if (error) throw error;
     },
     async checkIn(goal, { week, ...entry }) {
@@ -296,12 +305,14 @@ export function supabaseBackend(
       if (error) throw error;
       return true;
     },
-    async readNotices() {
-      const { error } = await db.from('notices').update({ read: true }).eq('read', false);
+    async readNotices(id) {
+      const change = db.from('notices').update({ read: true });
+      const { error } = await (id === undefined ? change.eq('read', false) : change.eq('id', id));
       if (error) throw error;
     },
-    createGroup: (name, prize, week) => call('create_group', { name, prize, week }),
-    editGroup: (target, name, prize) => call('edit_group', { target, name, prize }),
+    clearNotices: (newest, keep_nudges) => call('clear_notices', { newest, keep_nudges }),
+    createGroup: (fields, week) => call('create_group', { ...fields, week }),
+    editGroup: (target, { photo, ...fields }) => call('edit_group', { target, ...fields, photo: photo ?? '' }),
     inviteToGroup: (target, pal) => call('invite_to_group', { target, pal }),
     answerGroup: (target, yes, week) => call('answer_group_invite', { target, yes, week }),
     leaveGroup: (target) => call('leave_group', { target }),
