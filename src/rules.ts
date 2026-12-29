@@ -22,5 +22,9 @@ export function scoreWeek(input: {
   member: string, groupSize: number, checkedIn: boolean, targetValidated: boolean,
   reactions: Reaction[], winners: string[]
 }): number {
-  throw new Error('Implement scoreWeek');
+  let points = 0;
+  if(input.checkedIn) points += 10;
+  if(input.winners.includes(input.member) && input.groupSize > 2) points += 5;
+  if(input.targetValidated) points += 20;
+  return points;
 }

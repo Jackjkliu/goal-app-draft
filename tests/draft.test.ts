@@ -32,9 +32,9 @@ test('short and maximum length goals, including unbroken words', () => {
 });
 
 const week = {member:'a',groupSize:6,checkedIn:true,targetValidated:true,reactions:[],winners:[]};
-test.skip('both tied winners', () => {
+test('both tied winners', () => {
   for (const member of ['a','b']) assert.equal(scoreWeek({...week,member,winners:['a','b']}),35);
 });
-test.skip('two-person group', () => assert.equal(scoreWeek({...week,groupSize:2,reactions:['upvote']}),30));
-test.skip('missed check-in', () => assert.equal(scoreWeek({...week,checkedIn:false,targetValidated:false}),0));
-test.skip('needs more proof', () => assert.equal(scoreWeek({...week,targetValidated:false,reactions:['needs more proof']}),10));
+test('two-person group', () => assert.equal(scoreWeek({...week,groupSize:2,reactions:['upvote']}),30));
+test('missed check-in', () => assert.equal(scoreWeek({...week,checkedIn:false,targetValidated:false}),0));
+test('needs more proof', () => assert.equal(scoreWeek({...week,targetValidated:false,reactions:['needs more proof']}),10));
