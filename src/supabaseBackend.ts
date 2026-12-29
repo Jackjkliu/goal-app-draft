@@ -366,6 +366,8 @@ export function supabaseBackend(
     clearNotices: (newest, keep_nudges) => call('clear_notices', { newest, keep_nudges }),
     createGroup: ({ membersEdit, ...fields }, week) =>
       call('create_group', { ...fields, members_edit: membersEdit, week }),
+    letGroupDaily: (target, yes) => call('let_group_daily', { target, yes }),
+    setGroupDaily: (target, goal, week) => call('set_group_daily', { target, goal, week }),
     letMembersEdit: (target, yes) => call('let_members_edit', { target, yes }),
     editGroup: (target, { photo, ...fields }) => call('edit_group', { target, ...fields, photo: photo ?? '' }),
     inviteToGroup: (target, pal) => call('invite_to_group', { target, pal }),

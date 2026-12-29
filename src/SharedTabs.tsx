@@ -20,10 +20,10 @@ import { dayOf, finishText, streak, streakRisk, targetFor, weekLabel, weeksAgo }
 
 export const colorOf = (goal: { color: string }): Goal['color'] => (isGoalColor(goal.color) ? goal.color : 'moss');
 // The pals and groups that can see one of your goals.
-const viewers = (goal: SharedGoal, home: Home) => ({
+export const viewers = (goal: SharedGoal, home: Home) => ({
   pals: home.pals.filter((p) => goal.sharedWith.includes(p.id)).map((p) => p.name),
   groups: home.groups
-    .filter((g) => g.members.some((m) => m.id === home.id && m.goal === goal.id))
+    .filter((g) => g.members.some((m) => m.id === home.id && m.goal === goal.id) || g.dailies.some((d) => d.goal === goal.id))
     .map((g) => g.name),
 });
 export function audience(goal: SharedGoal, home: Home) {

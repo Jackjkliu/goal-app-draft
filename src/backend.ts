@@ -175,6 +175,9 @@ export type Backend = {
   editGroup(group: string, fields: GroupFields): Promise<void>;
   // For the admin: whether everyone can edit the details.
   letMembersEdit(group: string, yes: boolean): Promise<void>;
+  // Whether each member picks a daily goal. Off clears what they picked.
+  letGroupDaily(group: string, yes: boolean): Promise<void>;
+  setGroupDaily(group: string, goal: string | null, week: string): Promise<void>;
   inviteToGroup(group: string, pal: string): Promise<void>;
   answerGroup(group: string, yes: boolean, week: string): Promise<void>;
   leaveGroup(group: string): Promise<void>;
@@ -236,6 +239,8 @@ export function practiceBackend(box: Box): Backend {
     createGroup: needsServer,
     editGroup: needsServer,
     letMembersEdit: needsServer,
+    letGroupDaily: needsServer,
+    setGroupDaily: needsServer,
     inviteToGroup: needsServer,
     answerGroup: needsServer,
     leaveGroup: needsServer,

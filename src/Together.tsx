@@ -15,6 +15,7 @@ import { practicing } from './connect';
 import { FirstGoal } from './FirstGoal';
 import { Photo } from './Forms';
 import { GroupChat } from './GroupChat';
+import { PickDaily } from './GroupDailies';
 import { GroupGoalPage } from './GroupGoals';
 import { didIt, mayChange, periodOf } from './groupGoalRules';
 import { DailyPanel, DailyTag } from './DailyGoal';
@@ -48,6 +49,7 @@ import {
   StreakRisk,
   TheirGoals,
   audience,
+  viewers,
   colorOf,
   doneToday,
 } from './SharedTabs';
@@ -68,7 +70,7 @@ type Screen =
   | 'invite' | 'settings' | 'deleteAccount' | 'profile' | 'notices' | 'clearNotices'
   | 'nudge' | 'removePal' | 'group' | 'groupForm' | 'groupGoal' | 'groupSettings'
   | 'person' | 'friends' | 'picker' | 'block' | 'report' | 'privacy' | 'recovery' | 'coach' | 'chat' | 'nudges' | 'help'
-  | 'groupGoalPage' | 'groupGoalForm';
+  | 'groupGoalPage' | 'groupGoalForm' | 'groupDaily';
 
 // Screens with unsaved words in them don't refresh underneath the person typing.
 const forms: Screen[] = ['new', 'edit', 'check', 'profile', 'nudge', 'groupForm', 'picker', 'report', 'coach', 'groupGoalForm'];
@@ -134,6 +136,8 @@ export function Together({
   const person = home?.people[personId ?? ''];
   // The goal being talked through with the coach, if it exists yet.
   const [topic, setTopic] = useState<string>();
+  // The group a new daily goal is being made for.
+  const [dailyFor, setDailyFor] = useState<string>();
   const [groupTab, setGroupTab] = useState('Feed');
   const { settings } = usePreferences();
   // Where Back goes from pages that open from several places.
@@ -280,6 +284,17 @@ export function Together({
         open: () => openGoal(mine[0].id),
       });
     for (const g of home.groups)
+      if (g.daily && !g.dailies.some((d) => d.person === home.id))
+        list.push({
+          id: 'daily/' + g.id,
+          text: 'Pick a daily goal for ' + g.name,
+          detail: 'Everyone in the group chooses their own',
+          open: () => {
+            setGroupId(g.id);
+            visit('groupDaily');
+          },
+        });
+    for (const g of home.groups)
       if (unread(g))
         list.push({
           id: 'chat/' + g.id + '/' + g.chat,
@@ -404,12 +419,15 @@ export function Together({
         <GoalForm
           home={home!}
           title={firstTitle}
+          key={dailyFor ?? 'any'}
+          daily={!!dailyFor}
           color={firstColor(username, home!.goals.filter((g) => g.mine).length)}
           busy={busy}
           notice={notice}
           back={() => {
             setFirstTitle('');
-            go('list');
+            setDailyFor(undefined);
+            go(dailyFor ? 'groupDaily' : 'list');
           }}
           save={(fields) =>
             run(async () => {
@@ -423,8 +441,10 @@ export function Together({
               const results = await Promise.allSettled([
                 ...(all && !practicing ? [backend.shareWithAll(id, true, week)] : pals.map((p) => backend.share(id, p, week))),
                 ...groups.map((g) => backend.setGroupGoal(g, id, week)),
+                ...(dailyFor && fields.daily ? [backend.setGroupDaily(dailyFor, id, week)] : []),
               ]);
-              show('list');
+              setDailyFor(undefined);
+              show(dailyFor ? 'group' : 'list');
               await refresh();
               if (results.some((result) => result.status === 'rejected'))
                 setMessage('Your goal is saved, but sharing it didn’t work. Open it to try again.');
@@ -786,7 +806,7 @@ export function Together({
       const kind = goal.daily ? 'day' : 'check-in';
       const names = audience(goal, home!);
       const inGroups = home!.groups
-        .filter((g) => g.members.some((m) => m.id === home!.id && !m.left && m.goal === goal.id))
+        .filter((g) => g.members.some((m) => m.id === home!.id && !m.left && m.goal === goal.id) || g.dailies.some((d) => d.goal === goal.id))
         .map((g) => g.name);
       const risk = !goal.daily && home!.goals.filter((g) => g.mine && !g.daily).length === 1 && streakRisk(home!.weeks, week);
       return (
@@ -800,7 +820,7 @@ export function Together({
           {names.length > 0 && <Label>It will also disappear for {names.join(', ')}.</Label>}
           {inGroups.length > 0 && (
             <Label>
-              You’ll need to pick another goal in {inGroups.join(', ')}. Points you’ve earned there stay.
+              You’ll need to pick another goal in {inGroups.join(', ')}.{goal.daily ? '' : ' Points you’ve earned there stay.'}
             </Label>
           )}
           {risk && <StreakRisk text={'This is your only weekly goal. Without it, y' + risk.slice(1)} />}
@@ -877,7 +897,8 @@ export function Together({
               key={'days ' + goal.id}
               goal={goal}
               busy={busy}
-              sharedWith={audience(goal, home!)}
+              // Groups only see which days were done, so notes go to pals.
+              sharedWith={viewers(goal, home!).pals}
               tick={(day, yes) => act(() => backend.tickDay(goal.id, day, yes))}
               share={(day, text) => act(() => backend.shareDay(goal.id, day, text))}
             />
@@ -946,6 +967,25 @@ export function Together({
                         'detail',
                       )
                     }
+                  />
+                );
+              })}
+            </View>
+          )}
+          {goal.mine && goal.daily && home!.groups.some((g) => g.daily) && (
+            <View style={ui.block}>
+              <Label kind="heading">Do it with a group</Label>
+              <Label color={c.muted}>The group sees its name and which days you did it, from this week on. It doesn’t see your notes.</Label>
+              {home!.groups.filter((g) => g.daily).map((g) => {
+                const current = g.dailies.find((d) => d.person === home!.id)?.goal;
+                const here = current === goal.id;
+                return (
+                  <Button
+                    key={g.id}
+                    disabled={busy}
+                    icon={here ? 'check' : undefined}
+                    label={here ? 'Take out of ' + g.name : current ? 'Switch ' + g.name + ' to this goal' : 'Use in ' + g.name}
+                    onPress={() => act(() => backend.setGroupDaily(g.id, here ? null : goal.id, week))}
                   />
                 );
               })}
@@ -1185,6 +1225,21 @@ export function Together({
           pick={(id) => save(() => backend.setGroupGoal(group.id, id, week), 'group')}
         />
       );
+    if (screen === 'groupDaily' && group?.daily)
+      return (
+        <PickDaily
+          home={home!}
+          group={group}
+          busy={busy}
+          notice={notice}
+          back={() => go('group')}
+          add={() => {
+            setDailyFor(group.id);
+            go('new');
+          }}
+          pick={(id) => save(() => backend.setGroupDaily(group.id, id, week), 'group')}
+        />
+      );
     if (screen === 'groupSettings' && group)
       return (
         <GroupSettings
@@ -1207,6 +1262,7 @@ export function Together({
               setMessage('Your links to this group are off. People who already joined stay.');
             })
           }
+          letDaily={(yes) => act(() => backend.letGroupDaily(group.id, yes))}
           letEdit={(yes) => act(() => backend.letMembersEdit(group.id, yes))}
           edit={() => go('groupForm')}
           leave={() => save(() => backend.leaveGroup(group.id), 'list')}
@@ -1293,6 +1349,10 @@ export function Together({
               setTogetherId(undefined);
               go('groupGoalForm');
             },
+          }}
+          daily={{
+            choose: () => go('groupDaily'),
+            tick: (id) => void act(() => backend.tickDay(id, dayOf(new Date()), true)),
           }}
           chat={() => openChat(group.id)}
           unread={unread(group)}

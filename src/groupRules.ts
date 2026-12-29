@@ -19,6 +19,9 @@ export type Group = {
   admin: string | null;
   // Whether members besides the admin can change the details above.
   membersEdit: boolean;
+  // Whether each member picks a daily goal of their own, and what they picked.
+  daily: boolean;
+  dailies: { person: string; goal: string; title: string; days: string[] }[];
   members: Member[];
   marks: Mark[];
   reactions: { owner: string; week: string; person: string; kind: Reaction }[];

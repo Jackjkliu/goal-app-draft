@@ -24,6 +24,7 @@ import { cleanName, groupMessage, nameProblem } from './joinRules';
 import { Switcher, NewTag } from './NetworkUI';
 import { InviteLink } from './InviteLink';
 import { DailyTag } from './DailyGoal';
+import { DailySwitch, GroupDailies, type GroupDailyActions } from './GroupDailies';
 import { Toggle } from './Settings';
 import type { Reaction } from './rules';
 import { Face, Who } from './SharedPeople';
@@ -367,6 +368,7 @@ export function GroupForm({
 
 export type GroupActions = {
   goals: GroupGoalActions & { add: () => void };
+  daily: GroupDailyActions;
   chat: () => void;
   react: (owner: string, week: string, kind: Reaction | null) => void;
   vote: (person: string) => void;
@@ -385,6 +387,7 @@ export function GroupPage({
   choose,
   settings,
   goals,
+  daily,
   chat,
   unread,
   tab,
@@ -504,6 +507,7 @@ export function GroupPage({
       />
       {tab === 'Feed' && (
         <>
+          {group.daily && <GroupDailies home={home} group={group} week={week} busy={busy} {...daily} />}
           <GroupGoalList home={home} group={group.id} {...goals} />
           <View style={[ui.panel, { backgroundColor: c.surface }]}>
             <Label color={c.muted} kind="label">
@@ -605,6 +609,7 @@ export function GroupSettings({
   makeLink,
   endLinks,
   letEdit,
+  letDaily,
   edit,
   leave,
 }: {
@@ -619,6 +624,7 @@ export function GroupSettings({
   makeLink: () => void;
   endLinks: () => void;
   letEdit: (yes: boolean) => void;
+  letDaily: (yes: boolean) => void;
   edit: () => void;
   leave: () => void;
 }) {
@@ -690,6 +696,7 @@ export function GroupSettings({
           );
         })}
       </View>
+      <DailySwitch group={group} may={mayEdit(group, home.id)} busy={busy} turn={letDaily} />
       <View style={ui.tight}>
         {group.admin === home.id && (
           <Toggle
@@ -700,7 +707,7 @@ export function GroupSettings({
         )}
         <Label kind="label" color={c.muted}>
           {group.membersEdit ? 'Everyone here' : group.admin === home.id ? 'Only you' : 'Only the admin'} can change the
-          name, description, prize, color and photo.
+          name, description, prize, color and photo, and turn daily goals on or off.
         </Label>
         {mayEdit(group, home.id) && <Button label="Edit group details" icon="edit" onPress={edit} />}
       </View>

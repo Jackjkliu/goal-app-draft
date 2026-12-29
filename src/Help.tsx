@@ -74,6 +74,11 @@ const topics: { title: string; items: [question: string, ...answer: string[]][] 
         'How does a group goal’s streak work?',
         'It grows when everyone in the group does the goal that day or week. If one person misses, it starts over.',
       ],
+      [
+        'What does “Everyone has a daily goal” do?',
+        'It’s an optional setting for each group. When it’s on, every member picks one daily goal of their own, and the group sees its name and which days they did it that week.',
+        'It doesn’t earn points, and the group doesn’t see your notes.',
+      ],
     ],
   },
   {
