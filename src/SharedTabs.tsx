@@ -412,7 +412,7 @@ export function MeTab({
             <DailyStreaks home={home} week={week} />
             <Stat
               icon="trophy"
-              color={home.reached ? c.success : c.muted}
+              color={home.reached ? c.trophy : c.muted}
               label="Goals reached"
               value={times(home.reached, 'time')}
               detail="All time"

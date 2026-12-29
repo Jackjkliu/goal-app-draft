@@ -58,7 +58,7 @@ export function GroupGoalList({
       <Label kind="heading">Group goals</Label>
       {!goals.length && (
         <Label color={c.muted}>
-          Do something together, like studying 3 hours a day. The group streak grows when everyone does it.
+          Do something together, like studying 30 minutes a day. The group streak grows when everyone does it.
         </Label>
       )}
       {goals.map((g) => (

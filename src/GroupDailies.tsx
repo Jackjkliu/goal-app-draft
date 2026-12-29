@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { Icon } from './Artwork';
 import type { Home } from './backend';
 import { addDays, dayLabel } from './days';
@@ -7,12 +8,16 @@ import { active, type Group } from './groupRules';
 import { Toggle } from './Settings';
 import { Who } from './SharedPeople';
 import { radius, space as s, usePalette } from './theme';
-import { Button, Label, Page, ui } from './ui';
+import { Button, Label, Page, fadeIn, ui } from './ui';
 import { dayOf } from './weeks';
 
 export type GroupDailyActions = {
   choose: () => void;
   tick: (goal: string) => void;
+  // Asks a pal to pick one.
+  nudge: (pal: string) => void;
+  // Says a nudge was just sent.
+  note?: ReactNode;
 };
 
 // Monday to Sunday, filled in on the days it was done.
@@ -63,6 +68,8 @@ export function GroupDailies({
   busy,
   choose,
   tick,
+  nudge,
+  note,
 }: GroupDailyActions & { home: Home; group: Group; week: string; busy: boolean }) {
   const c = usePalette();
   const today = dayOf(new Date());
@@ -72,15 +79,41 @@ export function GroupDailies({
     .map((id) => ({ id, pick: group.dailies.find((d) => d.person === id) }))
     .sort((a, b) => Number(b.id === home.id) - Number(a.id === home.id) || Number(!!b.pick) - Number(!!a.pick));
   const chosen = picks.filter((p) => p.pick).length;
+  const all = chosen === everyone.length;
   const done = picks.filter((p) => p.pick?.days.includes(today)).length;
   return (
     <View style={ui.block}>
       <View style={ui.tight}>
         <Label kind="heading">Our daily goals</Label>
-        <Label color={c.muted}>
-          {chosen ? `${done} of ${chosen} done today. ` : ''}Everyone picks their own. These don’t earn points.
-        </Label>
+        <Label color={c.muted}>Everyone picks their own. These don’t earn points.</Label>
       </View>
+      {everyone.length > 1 && (
+        <Animated.View
+          key={all ? 'all' : 'some'}
+          entering={fadeIn()}
+          accessibilityLiveRegion="polite"
+          style={[ui.panel, { backgroundColor: c.surface }]}
+        >
+          <View style={ui.row}>
+            <View style={ui.fill}>
+              <Label kind="heading">{all ? 'Everyone’s in!' : `${chosen} of ${everyone.length} have picked`}</Label>
+              <Label kind="label" color={c.muted}>
+                {chosen ? `${done} of ${chosen} done today` : 'Be the first to pick one.'}
+              </Label>
+            </View>
+            {all && <Icon name="check" color={c.success} n={28} />}
+          </View>
+          <View aria-hidden style={{ flexDirection: 'row', gap: 3 }}>
+            {everyone.map((id, i) => (
+              <View
+                key={id}
+                style={{ flex: 1, height: 5, borderRadius: 3, backgroundColor: c.success, opacity: i < chosen ? 1 : 0.25 }}
+              />
+            ))}
+          </View>
+        </Animated.View>
+      )}
+      {!all && note}
       {picks.map(({ id, pick }) => {
         const me = id === home.id;
         const now = pick?.days.includes(today);
@@ -96,6 +129,9 @@ export function GroupDailies({
                 </Label>
               </View>
             </Who>
+            {!me && !pick && home.pals.some((p) => p.id === id) && (
+              <Button label={'Nudge ' + home.people[id]?.name} onPress={() => nudge(id)} />
+            )}
             {pick && <Days days={pick.days} week={week} today={today} />}
             {me && (
               <View style={ui.wrap}>

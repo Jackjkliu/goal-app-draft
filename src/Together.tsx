@@ -228,6 +228,7 @@ export function Together({
     visit('detail');
   }
   function openGroup(id: string, part = 'Feed') {
+    setSent(undefined);
     setGroupId(id);
     setGroupTab(part);
     visit('group');
@@ -1145,6 +1146,7 @@ export function Together({
           key={pal.id}
           face={<Face person={home!.people[pal.id] ?? pal} n={48} />}
           name={pal.name}
+          opener={origins.nudge === 'group' && group ? `Pick a daily goal to do with us in ${group.name}!` : undefined}
           back={leave}
           footnote={pal.name + ' will find it behind the bell in the app.'}
           notice={notice}
@@ -1161,7 +1163,7 @@ export function Together({
               setSent(pal.name);
               // The new one belongs on top, not the one that was tapped.
               setNudged(undefined);
-              show(origins.nudge === 'nudges' ? 'nudges' : 'list');
+              show(origins.nudge === 'nudges' || origins.nudge === 'group' ? origins.nudge : 'list');
             });
             if (full) setMessage('That’s 5 nudges to ' + pal.name + ' today. Try again tomorrow.');
             return worked;
@@ -1337,7 +1339,10 @@ export function Together({
           select={setGroupTab}
           busy={busy}
           notice={notice}
-          back={leave}
+          back={() => {
+            setSent(undefined);
+            leave();
+          }}
           choose={() => go('groupGoal')}
           settings={() => {
             setGroupLink(undefined);
@@ -1353,6 +1358,12 @@ export function Together({
           daily={{
             choose: () => go('groupDaily'),
             tick: (id) => void act(() => backend.tickDay(id, dayOf(new Date()), true)),
+            nudge: (id) => {
+              setSent(undefined);
+              setPalId(id);
+              visit('nudge');
+            },
+            note: sentNote,
           }}
           chat={() => openChat(group.id)}
           unread={unread(group)}
@@ -1569,7 +1580,7 @@ function GoalForm({
       )}
       <Field
         label={group ? 'Our goal' : 'My goal'}
-        placeholder={group ? 'Ex. Study at least 3 hours' : 'What do you want to achieve?'}
+        placeholder={group ? 'Ex. Study at least 30 minutes' : 'What do you want to achieve?'}
         value={title} set={setTitle} />
       {!exists && (
         <View style={ui.tight}>

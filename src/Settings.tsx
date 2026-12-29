@@ -70,48 +70,53 @@ function ThemeButton() {
 }
 
 function FlameGrid({ labels }: { labels: typeof previewLabels }) {
-  const [kind, choose] = useState<'shared' | 'personal' | 'daily'>('shared');
+  const [kind, choose] = useState<'shared' | 'personal' | 'daily' | 'trophy'>('shared');
   const c = usePalette(),
     { settings, update } = usePreferences();
   const name = labels[kind];
   const keys = Object.keys(flames) as Flame[];
   return (
     <View style={ui.tight}>
-      <View style={[ui.row, { marginBottom: s.sm }]}>
-        {(['shared', 'personal', 'daily'] as const).map((item) => {
-          const label = labels[item];
-          return (
-            <Pressable
-              key={item}
-              accessibilityRole="button"
-              accessibilityLabel={label + ' streak'}
-              aria-pressed={item === kind}
-              accessibilityState={{ selected: item === kind }}
-              onPress={() => choose(item)}
-              style={[
-                ui.fill,
-                ui.tight,
-                {
-                  alignItems: 'center',
-                  paddingVertical: s.sm,
-                  borderRadius: radius.input,
-                  backgroundColor: kind === item ? c.raised : c.surface,
-                },
-              ]}
-            >
-              <View style={ui.row}>
-                {label === 'Private' && <Icon name="lock" n={14} color={c.text} />}
-                <Label>{label}</Label>
-              </View>
-              <View style={ui.row}>
-                <Icon name="flame" color={c[settings[item]]} n={18} />
-                <Label color={c[settings[item]]} kind="label">
-                  {flames[settings[item]]}
-                </Label>
-              </View>
-            </Pressable>
-          );
-        })}
+      <View style={{ gap: s.sm, marginBottom: s.sm }}>
+        {/* Two to a row, in the same places as on Me. */}
+        {([['shared', 'personal'], ['daily', 'trophy']] as const).map((pair) => (
+          <View key={pair[0]} style={[ui.row, { gap: s.sm }]}>
+            {pair.map((item) => {
+              const label = labels[item];
+              return (
+                <Pressable
+                  key={item}
+                  accessibilityRole="button"
+                  accessibilityLabel={item === 'trophy' ? label : label + ' streak'}
+                  aria-pressed={item === kind}
+                  accessibilityState={{ selected: item === kind }}
+                  onPress={() => choose(item)}
+                  style={[
+                    ui.fill,
+                    ui.tight,
+                    {
+                      alignItems: 'center',
+                      paddingVertical: s.sm,
+                      borderRadius: radius.input,
+                      backgroundColor: kind === item ? c.raised : c.surface,
+                    },
+                  ]}
+                >
+                  <View style={ui.row}>
+                    {label === 'Private' && <Icon name="lock" n={14} color={c.text} />}
+                    <Label>{label}</Label>
+                  </View>
+                  <View style={ui.row}>
+                    <Icon name={item === 'trophy' ? 'trophy' : 'flame'} color={c[settings[item]]} n={18} />
+                    <Label color={c[settings[item]]} kind="label">
+                      {flames[settings[item]]}
+                    </Label>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        ))}
       </View>
       {[0, 5, 10].map((start) => (
         <View key={start} style={[ui.row, { gap: s.xs, justifyContent: 'space-between' }]}>
@@ -193,7 +198,7 @@ export function Toggle({ title, checked, toggle }: { title: string; checked: boo
   );
 }
 
-const previewLabels = { shared: 'Public', personal: 'Private', daily: 'Daily' };
+const previewLabels = { shared: 'Public', personal: 'Private', daily: 'Daily', trophy: 'Trophy' };
 export function Look({ labels = previewLabels }: { labels?: typeof previewLabels }) {
   const c = usePalette(),
     { settings, update } = usePreferences();
@@ -216,7 +221,7 @@ export function Look({ labels = previewLabels }: { labels?: typeof previewLabels
         />
       </View>
       <View style={[ui.panel, { backgroundColor: c.surface }]}>
-        <Label kind="heading">Flame colors</Label>
+        <Label kind="heading">Streak and trophy colors</Label>
         <FlameGrid labels={labels} />
       </View>
     </>

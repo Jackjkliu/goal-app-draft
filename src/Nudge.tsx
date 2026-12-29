@@ -41,6 +41,7 @@ export function Nudge({
   face,
   name,
   previous,
+  opener = '',
   back,
   send,
   footnote = 'Preview only. This stays on your phone and won’t send a message.',
@@ -49,6 +50,8 @@ export function Nudge({
   face: ReactNode;
   name: string;
   previous?: Note;
+  // A message to start from, which can be changed before sending.
+  opener?: string;
   back: () => void;
   // Resolve to false to stay here, for example when sending failed.
   send: (note: Note) => void | Promise<boolean>;
@@ -56,7 +59,7 @@ export function Nudge({
   notice?: ReactNode;
 }) {
   const c = usePalette();
-  const [draft, set] = useState<Note>(previous ?? { message: '', quote: '' });
+  const [draft, set] = useState<Note>(previous ?? { message: opener, quote: '' });
   const [review, preview] = useState(!!previous);
   const [quote, attach] = useState(!!previous?.quote);
   const [sending, start] = useState(false);

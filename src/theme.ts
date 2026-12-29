@@ -90,6 +90,7 @@ export type Preferences = {
   shared: Flame;
   personal: Flame;
   daily: Flame;
+  trophy: Flame;
   reminders: boolean;
   nudges: boolean;
   votes: boolean;
@@ -99,6 +100,7 @@ export const defaults: Preferences = {
   shared: 'ember',
   personal: 'aurora',
   daily: 'gold',
+  trophy: 'fern',
   reminders: true,
   nudges: true,
   votes: false,
@@ -114,5 +116,5 @@ export function usePalette() {
   const { settings } = usePreferences();
   const isDark = settings.mode === 'System' ? system === 'dark' : settings.mode === 'Dark';
   const base = isDark ? dark : light;
-  return { ...base, isDark, shared: base[settings.shared], personal: base[settings.personal], daily: base[settings.daily] };
+  return { ...base, isDark, shared: base[settings.shared], personal: base[settings.personal], daily: base[settings.daily], trophy: base[settings.trophy] };
 }
