@@ -3,7 +3,8 @@ export type Me = { email: string; username?: string };
 // Everything the sign-in and invite screens need from a server.
 export type Backend = {
   me(): Promise<Me | null>;
-  sendCode(email: string, invite?: string): Promise<void>;
+  // 'uninvited' means there's no account and no working invite to make one.
+  sendCode(email: string, invite?: string): Promise<'sent' | 'uninvited' | 'wait'>;
   verify(email: string, code: string): Promise<boolean>;
   saveName(username: string): Promise<void>;
   // Who sent an invite, or null once it's used, expired or revoked.
@@ -27,7 +28,7 @@ export function practiceBackend(box: Box): Backend {
   return {
     inviter,
     me: async () => read().me ?? null,
-    sendCode: async () => {},
+    sendCode: async () => 'sent',
     async verify(email, code) {
       if (code !== practice.code) return false;
       write({ me: { email } });

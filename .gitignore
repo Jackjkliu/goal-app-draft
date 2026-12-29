@@ -12,6 +12,7 @@ expo-env.d.ts
 
 # Local secrets
 .env*
+!.env.example
 *.pem
 *.key
 *.p8

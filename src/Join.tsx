@@ -2,7 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { practice, practiceBackend, type Backend, type Me } from './backend';
+import { practice, type Me } from './backend';
+import { connect, practicing } from './connect';
 import { FontContext, useAppFonts } from './fonts';
 import { InviteLink } from './InviteLink';
 import {
@@ -72,7 +73,7 @@ function Screen({ id, title, children }: { id: string; title: string; children: 
 
 function Flow() {
   const c = usePalette();
-  const [backend] = useState<Backend>(() => practiceBackend(sessionStorage));
+  const [backend] = useState(connect);
   const [progress, setProgress] = useState<Progress>(() => {
     const invite = readInvite(location.hash);
     const saved: Progress = JSON.parse(sessionStorage.getItem(key) ?? '{}');
@@ -151,7 +152,16 @@ function Flow() {
 
   const send = (to: string) =>
     run(async () => {
-      await backend.sendCode(to, progress.invite);
+      // A dead invite can't create an account, so only pass on one that works.
+      const result = await backend.sendCode(to, inviter ? progress.invite : undefined);
+      if (result === 'uninvited') {
+        setMessage('We couldn’t find an account for that email. Joining needs a working invite link.');
+        return;
+      }
+      if (result === 'wait') {
+        setMessage('Too many codes were requested. Wait a minute, then try again.');
+        return;
+      }
       keep({ ...progress, email: to });
       setText('');
       setWait(60);
@@ -182,7 +192,7 @@ function Flow() {
       finishInvite();
     });
 
-  const practiceNote = (
+  const practiceNote = practicing && (
     <Label kind="label" color={c.muted}>
       Practice mode. No email is sent, and nothing leaves this browser tab.
     </Label>
@@ -254,9 +264,11 @@ function Flow() {
           />
         </View>
         {practiceNote}
-        <Label kind="label" color={c.muted}>
-          Use {practice.code} as the code.
-        </Label>
+        {practicing && (
+          <Label kind="label" color={c.muted}>
+            Use {practice.code} as the code.
+          </Label>
+        )}
       </Screen>
     );
   if (step === 'name')
@@ -302,9 +314,11 @@ function Flow() {
             Send this to one person. It works once and expires in 7 days.
           </Label>
           <InviteLink link={link} />
-          <Label kind="label" color={c.muted}>
-            Practice mode. This link won’t work for anyone yet.
-          </Label>
+          {practicing && (
+            <Label kind="label" color={c.muted}>
+              Practice mode. This link won’t work for anyone yet.
+            </Label>
+          )}
         </>
       ) : (
         <Button
