@@ -1,3 +1,5 @@
+import { mondayOf } from './weeks.ts';
+
 export type Me = { username: string };
 // A week is the Monday it starts on, as YYYY-MM-DD.
 export type CheckIn = { week: string; text: string; met: boolean; next: string };
@@ -71,7 +73,14 @@ export function practiceBackend(box: Box): Backend {
         target: 'Repot the herbs',
         mine: false,
         owner: practice.inviter,
-        checkIns: [],
+        checkIns: [
+          {
+            week: mondayOf(new Date()),
+            text: 'The basil has a bigger pot and is already perking up.',
+            met: true,
+            next: 'Plant the tomatoes',
+          },
+        ],
         sharedWith: [],
       };
       return { goals: [...goals, theirs], pals: [{ id: 'mira', name: practice.inviter }] };

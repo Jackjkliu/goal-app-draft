@@ -6,10 +6,14 @@ import { practicing } from './connect';
 import { Icon } from './Artwork';
 import { InviteLink } from './InviteLink';
 import { inviteLink, inviteMessage } from './joinRules';
+import { isNewCheckIn, updateSeen, type Seen } from './news';
 import { goals as colors, radius, space as s, usePalette } from './theme';
 import { useAction } from './useAction';
 import { Button, Field, Label, Page, Pressable, TabTitle, fadeIn, ui } from './ui';
 import { mondayOf, targetFor, weekLabel } from './weeks';
+
+const seenKey = 'goal-app.seen.v1';
+const box = () => (practicing ? sessionStorage : localStorage);
 
 type Screen = 'list' | 'new' | 'detail' | 'check' | 'invite';
 
@@ -65,6 +69,16 @@ export function Together({
       document.removeEventListener('visibilitychange', check);
     };
   }, [screen]);
+
+  const [seen, setSeen] = useState<Seen>(() => JSON.parse(box().getItem(seenKey) ?? '{}'));
+  useEffect(() => {
+    if (!home) return;
+    const next = updateSeen(seen, home.goals, screen === 'detail' ? selected : undefined);
+    const text = JSON.stringify(next);
+    if (text === JSON.stringify(seen)) return;
+    box().setItem(seenKey, text);
+    setSeen(next);
+  }, [home, screen, selected, seen]);
 
   function go(next: Screen) {
     setMessage(undefined);
@@ -193,22 +207,51 @@ export function Together({
 
   const mine = home?.goals.filter((g) => g.mine) ?? [];
   const theirs = home?.goals.filter((g) => !g.mine) ?? [];
-  const card = (g: SharedGoal) => (
-    <Pressable
-      key={g.id}
-      accessibilityRole="button"
-      accessibilityLabel={'Open ' + g.title}
-      onPress={() => {
-        select(g.id);
-        go('detail');
-      }}
-      style={{ padding: s.lg, gap: s.md, borderRadius: radius.card, backgroundColor: c.surface }}
-    >
-      <Label kind="heading">{g.title}</Label>
-      <Label color={c.muted}>{targetFor(g, week)}</Label>
-      <Audience goal={g} home={home!} />
-    </Pressable>
-  );
+  const card = (g: SharedGoal) => {
+    const latest = g.checkIns[0];
+    const isNew = !g.mine && isNewCheckIn(latest, seen[g.id]);
+    return (
+      <Pressable
+        key={g.id}
+        accessibilityRole="button"
+        accessibilityLabel={'Open ' + g.title + (isNew ? ', new check-in' : '')}
+        onPress={() => {
+          select(g.id);
+          go('detail');
+        }}
+        style={{ padding: s.lg, gap: s.md, borderRadius: radius.card, backgroundColor: c.surface }}
+      >
+        <View style={[ui.row, { justifyContent: 'space-between' }]}>
+          <Label kind="heading">{g.title}</Label>
+          {isNew && (
+            <View
+              style={{
+                backgroundColor: c.text,
+                borderRadius: radius.pill,
+                paddingHorizontal: s.md,
+                paddingVertical: s.xs,
+                flexShrink: 0,
+              }}
+            >
+              <Label kind="label" color={c.bg}>
+                New
+              </Label>
+            </View>
+          )}
+        </View>
+        <Label color={c.muted}>{targetFor(g, week)}</Label>
+        {latest && (
+          <View style={{ gap: s.xs }}>
+            <Label kind="label" color={latest.met ? c.success : c.muted}>
+              {weekLabel(latest.week, week)} · {latest.met ? 'Target met' : 'Target still in progress'}
+            </Label>
+            <Label lines={2}>{latest.text}</Label>
+          </View>
+        )}
+        <Audience goal={g} home={home!} hint />
+      </Pressable>
+    );
+  };
   return (
     <Animated.View entering={fadeIn()} style={ui.fill}>
       <View style={[ui.header, ui.row]}>
@@ -270,15 +313,16 @@ export function Together({
   );
 }
 
-function Audience({ goal, home }: { goal: SharedGoal; home: Home }) {
+function Audience({ goal, home, hint }: { goal: SharedGoal; home: Home; hint?: boolean }) {
   const c = usePalette();
   const names = home.pals.filter((p) => goal.sharedWith.includes(p.id)).map((p) => p.name);
   const open = !goal.mine || names.length > 0;
+  const onlyYou = hint && home.pals.length ? 'Only you. Open to share' : 'Only you';
   return (
     <View style={ui.row}>
       <Icon name={open ? 'people' : 'lock'} color={c.muted} n={16} />
       <Label kind="label" color={c.muted}>
-        {!goal.mine ? goal.owner + '’s goal' : names.length ? 'Shared with ' + names.join(', ') : 'Only you'}
+        {!goal.mine ? goal.owner + '’s goal' : names.length ? 'Shared with ' + names.join(', ') : onlyYou}
       </Label>
     </View>
   );
