@@ -11,7 +11,7 @@ import { DateInput, hasPickers } from './PhonePickers';
 import { Toggle } from './Settings';
 import { cardColor, inkOn, photo as shade, radius, space as s, usePalette } from './theme';
 import { Button, Label, ui } from './ui';
-import { dayOf, finishText } from './weeks';
+import { dayOf, finishText, weekdays } from './weeks';
 
 // A photo behind a card's text. Goal cards are tall enough to fade into the dark part.
 // Without the fade, put the text in an OnPhoto provider so it stays readable.
@@ -182,6 +182,50 @@ export function CardLook({
           )}
         </View>
       )}
+    </View>
+  );
+}
+
+// When to be reminded about a weekly goal, and whether pals hear about a missed week.
+export function CheckInDay({ value, set, nudgeMe, setNudgeMe }: {
+  value?: number;
+  set: (day?: number) => void;
+  nudgeMe: boolean;
+  setNudgeMe: (yes: boolean) => void;
+}) {
+  const c = usePalette();
+  return (
+    <View style={ui.block}>
+      <View style={ui.tight}>
+        <Label>Check-in day (optional)</Label>
+        <View style={ui.wrap}>
+          {['Any day', ...weekdays].map((name, i) => {
+            const selected = (value ?? 0) === i;
+            return (
+              <Button
+                key={name}
+                label={i ? name.slice(0, 3) : name}
+                selected={selected}
+                primary={selected}
+                onPress={() => set(i || undefined)}
+              />
+            );
+          })}
+        </View>
+        <Label kind="label" color={c.muted}>
+          {value
+            ? `You’ll get a reminder in the app every ${weekdays[value - 1]}. You can still check in on any day.`
+            : 'You’ll get a reminder in the app on Friday if you haven’t checked in.'}
+        </Label>
+      </View>
+      <View style={ui.tight}>
+        <Toggle title="Let pals know if I fall behind" checked={nudgeMe} toggle={() => setNudgeMe(!nudgeMe)} />
+        <Label kind="label" color={c.muted}>
+          {nudgeMe
+            ? 'After more than a week without a check-in, pals you share this goal with see “Could use a nudge”.'
+            : 'Only you will see when it’s been more than a week.'}
+        </Label>
+      </View>
     </View>
   );
 }

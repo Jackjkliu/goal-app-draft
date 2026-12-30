@@ -16,7 +16,7 @@ import { Reactions, groupOf } from './SharedGoal';
 import { Who, ZoomFace } from './SharedPeople';
 import { cardColor, isGoalColor, radius, space as s, usePalette } from './theme';
 import { Button, Label, Pressable, TabTitle, fadeIn, ui } from './ui';
-import { dayOf, finishText, streak, streakRisk, targetFor, weekLabel, weeksAgo } from './weeks';
+import { checkInText, dayOf, finishText, missedWeek, streak, streakRisk, targetFor, weekLabel, weeksAgo } from './weeks';
 
 export const colorOf = (goal: { color: string }): Goal['color'] => (isGoalColor(goal.color) ? goal.color : 'moss');
 // The pals and groups that can see one of your goals.
@@ -94,6 +94,30 @@ export function Audience({ goal, home, hint }: { goal: SharedGoal; home: Home; h
   );
 }
 
+// Shown once a weekly goal has gone more than a week without a check-in. Pals only see it
+// if its owner wants them to.
+export function Slipped({ goal, home, nudge }: { goal: SharedGoal; home: Home; nudge: (goal: SharedGoal) => void }) {
+  const c = usePalette();
+  if (!missedWeek(goal, dayOf(new Date()))) return null;
+  if (!goal.mine)
+    return goal.direct && goal.nudgeMe && !goal.muted ? (
+      <View style={ui.tight}>
+        <Label>Could use a nudge</Label>
+        <Button label={'Nudge ' + goal.owner} onPress={() => nudge(goal)} />
+      </View>
+    ) : null;
+  return (
+    <View style={ui.tight}>
+      <Label>It’s been over a week. Pick it back up?</Label>
+      {goal.nudgeMe && viewers(goal, home).pals.length > 0 && (
+        <Label kind="label" color={c.muted}>
+          Pals you share it with see that it could use a nudge.
+        </Label>
+      )}
+    </View>
+  );
+}
+
 function NoGoals({ home, week, add }: { home: Home; week: string; add: () => void }) {
   const c = usePalette();
   const risk = streakRisk(home.weeks, week);
@@ -122,6 +146,7 @@ export function GoalsTab({
   top,
   open,
   check,
+  nudge,
   add,
   settings,
   me,
@@ -129,6 +154,7 @@ export function GoalsTab({
   seen: Seen;
   top: ReactNode;
   check: (id: string) => void;
+  nudge: (goal: SharedGoal) => void;
   add: () => void;
   me: () => void;
 }) {
@@ -158,9 +184,10 @@ export function GoalsTab({
         )}
         {feed(home.goals, seen, week).map((g) => {
           const latest = g.checkIns[0];
-          const isNew = !g.mine && isNewCheckIn(latestNews(g), seen[g.id]);
+          const isNew = !g.mine && !g.muted && isNewCheckIn(latestNews(g), seen[g.id]);
           const target = g.daily ? '' : targetFor(g, week);
           const proud = g.days?.find((d) => d.shared);
+          const when = g.mine && checkInText(g, week, dayOf(new Date()));
           return (
             <View key={g.id} style={[ui.panel, { backgroundColor: c.surface }]}>
               <View style={ui.row}>
@@ -177,6 +204,7 @@ export function GoalsTab({
                   </View>
                 </Who>
                 {isNew && <NewTag />}
+                {g.muted && <Label kind="label" color={c.muted}>Muted</Label>}
               </View>
               <Pressable
                 accessibilityRole="button"
@@ -217,8 +245,10 @@ export function GoalsTab({
                     This week · {target}
                   </Label>
                 )}
+                {when && <Label color={c.muted}>{when}</Label>}
               </Pressable>
               {latest && <Reactions home={home} goal={g} entry={latest} week={week} />}
+              <Slipped goal={g} home={home} nudge={nudge} />
               {!g.mine && g.ideasOpen && <Button label="Suggest an idea" onPress={() => open(g.id)} />}
               {g.mine && (
                 <Button
@@ -570,7 +600,13 @@ export function FriendList({ home }: { home: Home }) {
 }
 
 // What someone's profile shows: each goal you can see, with its latest check-in.
-export function TheirGoals({ home, id, week, open }: { home: Home; id: string; week: string; open: (goal: string) => void }) {
+export function TheirGoals({ home, id, week, open, nudge }: {
+  home: Home;
+  id: string;
+  week: string;
+  open: (goal: string) => void;
+  nudge: (goal: SharedGoal) => void;
+}) {
   const c = usePalette();
   const goals = home.goals.filter((g) => g.ownerId === id);
   if (!goals.length) return <Label color={c.muted}>No goals shared with you yet.</Label>;
@@ -603,6 +639,7 @@ export function TheirGoals({ home, id, week, open }: { home: Home; id: string; w
         )}
         {latest && <Label>{latest.text}</Label>}
         {latest && <Reactions home={home} goal={g} entry={latest} week={week} />}
+        <Slipped goal={g} home={home} nudge={nudge} />
       </View>
     );
   });

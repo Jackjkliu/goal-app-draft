@@ -19,7 +19,7 @@ import { PickDaily } from './GroupDailies';
 import { GroupGoalPage } from './GroupGoals';
 import { didIt, mayChange, periodOf } from './groupGoalRules';
 import { DailyPanel, DailyTag } from './DailyGoal';
-import { CardLook, FinishBy, useBackground } from './GoalLook';
+import { CardLook, CheckInDay, FinishBy, useBackground } from './GoalLook';
 import { InviteLink } from './InviteLink';
 import { inviteLink, inviteMessage } from './joinRules';
 import { Tabs, type Tab } from './Network';
@@ -46,6 +46,7 @@ import {
   GoalsTab,
   MeTab,
   NetworkTab,
+  Slipped,
   StreakRisk,
   TheirGoals,
   audience,
@@ -56,7 +57,7 @@ import {
 import { cardColor, firstColor, space as s, usePalette, usePreferences, type GoalColor } from './theme';
 import { useAction } from './useAction';
 import { Button, Field, Label, Page, Pressable, ui, fadeIn } from './ui';
-import { aimFor, dayOf, finishText, mondayOf, streakRisk, targetFor } from './weeks';
+import { aimFor, checkInDue, checkInText, dayOf, finishText, mondayOf, streakRisk, targetFor } from './weeks';
 
 const seenKey = 'goal-app.seen.v1';
 const introKey = 'goal-app.intro.v1';
@@ -119,6 +120,8 @@ export function Together({
   const [nudged, setNudged] = useState<Notice>();
   // The nudge being replied to.
   const [answering, setAnswering] = useState<SentNudge>();
+  // The name of the goal a nudge is about, if it was opened from one.
+  const [about, setAbout] = useState<string>();
   const [groupLink, setGroupLink] = useState<string>();
   // The newest message seen in each group's chat, on this device.
   const [chats, setChats] = useState<Record<string, number>>(() => JSON.parse(box().getItem(chatKey) ?? '{}'));
@@ -228,9 +231,10 @@ export function Together({
     visit('nudges');
   }
   // A reply says what it answers. Anything else starts a nudge of its own.
-  function openNudge(id: string, reply?: SentNudge) {
+  function openNudge(id: string, reply?: SentNudge, goal?: SharedGoal) {
     setSent(undefined);
     setAnswering(reply);
+    setAbout(goal?.title);
     setPalId(id);
     visit('nudge');
   }
@@ -286,15 +290,17 @@ export function Together({
         detail: 'It gets you back in if you lose this phone',
         open: () => visit('recovery'),
       });
-    // From Friday, while there's still time to do something about it.
-    const late = (new Date().getDay() + 6) % 7 > 3;
-    if (settings.reminders && late && mine.length && !mine.some((g) => g.checkIns.some((e) => e.week === week)))
-      list.push({
-        id: 'check/' + week,
-        text: 'Time for this week’s check-in',
-        detail: 'The week ends on Sunday',
-        open: () => openGoal(mine[0].id),
-      });
+    if (settings.reminders)
+      for (const g of mine) {
+        const detail = checkInDue(g, week, dayOf(new Date()));
+        if (detail)
+          list.push({
+            id: 'check/' + g.id + '/' + week,
+            text: 'Time to check in on “' + g.title + '”',
+            detail,
+            open: () => openGoal(g.id),
+          });
+      }
     for (const g of home.groups)
       if (g.daily && !g.dailies.some((d) => d.person === home.id))
         list.push({
@@ -330,7 +336,8 @@ export function Together({
     return list.filter((p) => !cleared.includes(p.id)).map((p) => ({ ...p, read: opened.includes(p.id) }));
   }
   const reminders = prompts();
-  const notices = (home?.notices ?? []).filter((n) => settings.nudges || n.kind !== 'nudge');
+  const muted = new Set(home?.goals.filter((g) => g.muted).map((g) => g.id));
+  const notices = (home?.notices ?? []).filter((n) => (settings.nudges || n.kind !== 'nudge') && !(n.goal && muted.has(n.goal)));
   // People in your groups who could become pals.
   const strangers = home
     ? [...new Set(home.groups.flatMap((g) => active(g).map((m) => m.id)))]
@@ -445,7 +452,7 @@ export function Together({
             run(async () => {
               let id = '';
               await withPhotos([fields.shot], [], async ([photo]) => {
-                id = await backend.addGoal({ title: fields.title, target: fields.target, color: fields.color, finishBy: fields.finishBy, daily: fields.daily, fade: fields.fade, photo });
+                id = await backend.addGoal({ title: fields.title, target: fields.target, color: fields.color, finishBy: fields.finishBy, daily: fields.daily, fade: fields.fade, checkInDay: fields.checkInDay, nudgeMe: fields.nudgeMe, photo });
               });
               setFirstTitle('');
               // The goal exists from here on, so a failure mustn't lead to making it twice.
@@ -480,6 +487,8 @@ export function Together({
           photo={goal.photo}
           fade={goal.fade}
           finishBy={goal.finishBy ?? undefined}
+          checkInDay={goal.checkInDay ?? undefined}
+          nudgeMe={!!goal.nudgeMe}
           save={({ shot, watchers: _, daily: __, ...fields }) =>
             save(
               () =>
@@ -612,11 +621,13 @@ export function Together({
               </Label>
             )}
           </View>
-          <Label kind="heading">Goal visibility</Label>
-          <Label color={c.muted}>
-            New goals start private. Open one to change who can see it. Taking it out of a group keeps the points
-            you’ve earned.
-          </Label>
+          <View style={ui.tight}>
+            <Label kind="heading">Goal visibility</Label>
+            <Label color={c.muted}>
+              New goals start private. Open one to change who can see it. Taking it out of a group keeps the points
+              you’ve earned.
+            </Label>
+          </View>
           {home!.goals
             .filter((g) => g.mine)
             .map((g) => (
@@ -667,7 +678,7 @@ export function Together({
           busy={busy}
           notice={notice}
           back={leave}
-          goals={<TheirGoals home={home!} id={personId} week={week} open={openGoal} />}
+          goals={<TheirGoals home={home!} id={personId} week={week} open={openGoal} nudge={(g) => openNudge(g.ownerId, undefined, g)} />}
           ask={() => act(() => backend.askPal(personId))}
           answer={(yes) => act(() => backend.answerPal(personId, yes))}
           nudge={() => openNudge(personId)}
@@ -900,6 +911,11 @@ export function Together({
                 {finishText(goal.finishBy, dayOf(new Date()))}
               </Label>
             )}
+            {goal.mine && checkInText(goal, week, dayOf(new Date())) && (
+              <Label kind="label" color={c.muted}>
+                {checkInText(goal, week, dayOf(new Date()))}
+              </Label>
+            )}
           </View>
           {goal.daily && (
             <DailyPanel
@@ -921,6 +937,7 @@ export function Together({
             ) : (
               <Label>Not set yet</Label>
             )}
+            <Slipped goal={goal} home={home!} nudge={(g) => openNudge(g.ownerId, undefined, g)} />
             {goal.mine && (
               <Button
                 primary
@@ -936,6 +953,20 @@ export function Together({
             )}
           </View>}
           {notice}
+          {!goal.mine && !practicing && (
+            <View style={ui.tight}>
+              <Toggle
+                title="Mute this goal"
+                checked={!!goal.muted}
+                toggle={() => !busy && act(() => backend.muteGoal(goal.id, !goal.muted))}
+              />
+              <Label kind="label" color={c.muted}>
+                {goal.muted
+                  ? `You won’t get updates about it, and it stays at the bottom of Goals. ${goal.owner} isn’t told.`
+                  : `Turn this on to stop getting updates about it. ${goal.owner} won’t be told.`}
+              </Label>
+            </View>
+          )}
           {goal.mine && (
             <View style={ui.block}>
               <Label kind="heading">Share with a pal</Label>
@@ -1156,7 +1187,7 @@ export function Together({
           key={pal.id}
           face={<Face person={home!.people[pal.id] ?? pal} n={48} />}
           name={pal.name}
-          opener={origins.nudge === 'group' && group ? `Pick a daily goal to do with us in ${group.name}!` : undefined}
+          opener={origins.nudge === 'group' && group ? `Pick a daily goal to do with us in ${group.name}!` : about ? `How’s “${about.length > 80 ? about.slice(0, 80).trim() + '…' : about}” going?` : undefined}
           back={leave}
           answering={
             answering && (
@@ -1323,7 +1354,8 @@ export function Together({
           busy={busy}
           notice={notice}
           back={() => go(together ? 'groupGoalPage' : 'group')}
-          save={({ shot, watchers: _, daily, ...fields }) =>
+          // Only a goal of your own has a check-in day.
+          save={({ shot, watchers: _, daily, checkInDay: __, nudgeMe: ___, ...fields }) =>
             save(
               () =>
                 withPhotos([shot], [together?.photo?.path], async ([photo]) => {
@@ -1427,6 +1459,7 @@ export function Together({
           <GoalsTab
             {...props}
             seen={seen}
+            nudge={(g) => openNudge(g.ownerId, undefined, g)}
             me={() => setTab('Me')}
             top={
               <>
@@ -1439,6 +1472,7 @@ export function Together({
                   </View>
                 )}
                 {notice}
+                {sentNote}
               </>
             }
           />
@@ -1579,11 +1613,15 @@ function GoalForm({
   photo?: PhotoSource;
   fade?: boolean;
   finishBy?: string;
+  checkInDay?: number;
+  nudgeMe?: boolean;
   save: (fields: Omit<GoalFields, 'photo'> & { shot?: Shot; watchers: Watchers }) => void;
 }) {
   const [watchers, setWatchers] = useState<Watchers>({ pals: [], groups: [] });
   const background = useBackground(initial.photo, 'card', initial.fade);
   const [finishBy, setFinishBy] = useState(initial.finishBy);
+  const [checkInDay, setCheckInDay] = useState(initial.checkInDay);
+  const [nudgeMe, setNudgeMe] = useState(initial.nudgeMe ?? true);
   const [daily, setDaily] = useState(!!initial.daily);
   const [title, setTitle] = useState(initial.title);
   const [target, setTarget] = useState(initial.target ?? '');
@@ -1630,6 +1668,9 @@ function GoalForm({
           set={setTarget}
         />
       )}
+      {!group && !daily && (
+        <CheckInDay value={checkInDay} set={setCheckInDay} nudgeMe={nudgeMe} setNudgeMe={setNudgeMe} />
+      )}
       <FinishBy value={finishBy} set={setFinishBy} />
       <CardLook title={title} color={color} setColor={setColor} background={practicing ? undefined : background} />
       {home && <Sharing daily={daily} home={home} value={watchers} set={setWatchers} />}
@@ -1638,7 +1679,7 @@ function GoalForm({
         primary
         label={exists ? 'Save changes' : 'Create goal'}
         disabled={busy || !title.trim()}
-        onPress={() => save({ title: title.trim(), target: target.trim(), color, daily, fade: background.fade, finishBy: finishBy ?? null, shot: background.photo && { ...background.photo, frame: 'card' }, watchers })}
+        onPress={() => save({ title: title.trim(), target: target.trim(), color, daily, fade: background.fade, finishBy: finishBy ?? null, checkInDay: daily ? null : (checkInDay ?? null), nudgeMe: !daily && nudgeMe, shot: background.photo && { ...background.photo, frame: 'card' }, watchers })}
       />
     </Page>
   );

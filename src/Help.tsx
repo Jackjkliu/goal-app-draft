@@ -21,6 +21,15 @@ const topics: { title: string; items: [question: string, ...answer: string[]][] 
         'After a missed week, your next check-in starts a new streak at 1. A missed week can’t be filled in later.',
       ],
       [
+        'Can I pick a day to check in?',
+        'Yes. Add or edit a weekly goal and choose a check-in day. A reminder waits behind the bell from that day until you check in, and you can still check in on any day. Without one, the reminder comes on Friday.',
+      ],
+      [
+        'What happens if a goal goes a week without a check-in?',
+        'After more than 7 days, the goal asks if you want to pick it back up. If you check in early one week, it waits until your next check-in day has passed. You don’t lose points or the goal.',
+        'If “Let pals know if I fall behind” is on, pals you share the goal with see “Could use a nudge”. You choose this for each goal, and it goes away when you check in.',
+      ],
+      [
         'What’s the difference between public and private?',
         'Check-ins on goals that a pal or group can see count toward your public streak. Check-ins on goals set to “Only me” count toward your private one.',
       ],
@@ -50,7 +59,7 @@ const topics: { title: string; items: [question: string, ...answer: string[]][] 
       ],
       [
         'What do my pals see?',
-        'Only the goals you share with them, with your check-ins from the week you shared it onward. Goals set to “Only me” don’t show up for anyone else in the app.',
+        'Only the goals you share with them, with your check-ins from the week you shared it onward. They can also see when one could use a nudge, if you turned that on for it. Goals set to “Only me” don’t show up for anyone else in the app.',
       ],
     ],
   },
@@ -91,6 +100,11 @@ const topics: { title: string; items: [question: string, ...answer: string[]][] 
       [
         'How many nudges can I send?',
         'Up to 5 a day to each friend, and replies count too. You’ll see how many you have left while you write one.',
+      ],
+      [
+        'Can I mute a friend’s goal?',
+        'Yes. Open the goal and turn on “Mute this goal”. You won’t get updates about it, and it moves to the bottom of Goals. You can still open it, and your friend isn’t told.',
+        'Muting one goal doesn’t mute the person. They can still nudge you, and their other goals still show up as usual.',
       ],
       [
         'Will my phone get notifications?',

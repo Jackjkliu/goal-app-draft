@@ -122,6 +122,7 @@ test('home separates your goals from the ones pals share', async () => {
     '/rest/v1/rpc/my_notices': { body: [] },
     'GET /rest/v1/photo_edits': { body: [] },
     'GET /rest/v1/recovery_codes': { body: [] },
+    'GET /rest/v1/goal_mutes': { body: [{ goal_id: 'b' }] },
     '/rest/v1/rpc/my_people': { body: { requests: [], asked: [], blocked: [] } },
     'POST /storage/v1/object/sign/photos': {
       body: [{ path: id + '/a.jpg', signedURL: '/object/sign/photos/a?token=t', error: null }],
@@ -155,6 +156,7 @@ test('home separates your goals from the ones pals share', async () => {
   await backend.home();
   assert.equal(sent.filter((r) => r.path.includes('/sign/')).length, 1);
   assert.deepEqual(pals, [{ id: mira, name: 'Mira' }]);
+  assert.deepEqual(goals.map((g) => g.muted), [false, true]);
   assert.deepEqual(goals.map((g) => [g.title, g.mine, g.owner, g.sharedWith]), [
     ['Kayak', true, 'June', [mira]],
     ['Garden', false, 'Mira', []],

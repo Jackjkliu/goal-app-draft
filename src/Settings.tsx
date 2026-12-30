@@ -309,11 +309,13 @@ export function Settings({
             people.
           </Label>
         </View>
-        <Label kind="heading">Goal visibility</Label>
-        <Label color={c.muted}>
-          New goals start private. Choose a goal to change who can see it and all its check-ins. Removing
-          a group keeps points already earned.
-        </Label>
+        <View style={ui.tight}>
+          <Label kind="heading">Goal visibility</Label>
+          <Label color={c.muted}>
+            New goals start private. Choose a goal to change who can see it and all its check-ins. Removing
+            a group keeps points already earned.
+          </Label>
+        </View>
         {cards.map((g) => (
           <Pressable
             key={g.id}

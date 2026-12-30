@@ -8,9 +8,9 @@ import { mondayOf } from './weeks.ts';
 
 export type Me = { username: string };
 // A week is the Monday it starts on, as YYYY-MM-DD.
-export type CheckIn = { week: string; text: string; met: boolean; next: string; photo?: Photo; reactions?: Record<string, Reaction> };
+export type CheckIn = { week: string; text: string; met: boolean; next: string; photo?: Photo; reactions?: Record<string, Reaction>; at?: string };
 // Saved check-ins point at their photo by path. The uri is a link that expires.
-export type CheckInFields = Omit<CheckIn, 'photo' | 'reactions'> & { photo?: string | null };
+export type CheckInFields = Omit<CheckIn, 'photo' | 'reactions' | 'at'> & { photo?: string | null };
 export type Photo = { path: string; uri: string };
 // The full photo behind a cropped one, so it can be adjusted again. Only its owner has this.
 export type PhotoEdit = { path: string; crop: Crop };
@@ -55,6 +55,14 @@ export type SharedGoal = {
   sharedWith: string[];
   // The day its owner wants to reach it by, as YYYY-MM-DD.
   finishBy?: string | null;
+  // The day its owner likes to check in, 1 for Monday to 7 for Sunday, or null for any day.
+  checkInDay?: number | null;
+  // Whether pals are told it could use a nudge after a missed week.
+  nudgeMe?: boolean;
+  // Someone else's goal that you don't want updates about. They aren't told.
+  muted?: boolean;
+  // When it was made, or when it was shared with you.
+  since?: string;
   // Ticked off day by day, instead of a weekly check-in. Newest day first.
   daily?: boolean;
   days?: GoalDay[];
@@ -68,7 +76,7 @@ export type SharedGoal = {
 export type Invite = { from: string; group: { id: string; name: string; members: number; full: boolean } | null };
 export type ChatMessage = { id: number; author: string; text: string; at: string };
 export type ChatTurn = { role: 'user' | 'assistant'; content: string };
-export type GoalFields = { title: string; target: string; color: string; photo?: string | null; finishBy?: string | null; daily?: boolean; fade?: boolean };
+export type GoalFields = { title: string; target: string; color: string; photo?: string | null; finishBy?: string | null; daily?: boolean; fade?: boolean; checkInDay?: number | null; nudgeMe?: boolean };
 // The photo is a saved file, or null for none.
 export type GroupFields = { name: string; description: string; prize: string; color: string; photo: string | null; fade: boolean };
 export type Home = {
@@ -176,6 +184,7 @@ export type Backend = {
   // Marks one as read, or all of them.
   readNotices(id?: Notice['id']): Promise<void>;
   clearNotices(newest: number, keepNudges: boolean): Promise<void>;
+  muteGoal(goal: string, yes: boolean): Promise<void>;
   // The person who creates a group is its admin.
   createGroup(fields: GroupFields & { membersEdit: boolean }, week: string): Promise<string>;
   editGroup(group: string, fields: GroupFields): Promise<void>;
@@ -243,6 +252,7 @@ export function practiceBackend(box: Box): Backend {
     shareDay: async () => {},
     readNotices: async () => {},
     clearNotices: async () => {},
+    muteGoal: needsServer,
     createGroup: needsServer,
     editGroup: needsServer,
     letMembersEdit: needsServer,
@@ -308,17 +318,27 @@ export function practiceBackend(box: Box): Backend {
       };
       return { ...rest, people, goals: [...goals, theirs], pals: [{ id: 'mira', name: practice.inviter }] };
     },
-    async addGoal({ title, target, color, finishBy }) {
+    async addGoal({ title, target, color, finishBy, checkInDay, nudgeMe }) {
       const { goals = [] } = read();
       const id = 'goal-' + Math.random().toString(36).slice(2, 10);
-      const goal = { id, title, target, color, finishBy, mine: true, owner: '', ownerId: 'me', checkIns: [], sharedWith: [] };
+      const goal = { id, title, target, color, finishBy, checkInDay, nudgeMe, since: new Date().toISOString(), mine: true, owner: '', ownerId: 'me', checkIns: [], sharedWith: [] };
       write({ goals: [...goals, goal] });
       return id;
     },
-    editGoal: async (id, { title, target, color, finishBy }) =>
-      change(id, (g) => ({ title, target, color, finishBy: finishBy === undefined ? g.finishBy : finishBy })),
+    editGoal: async (id, { title, target, color, finishBy, checkInDay, nudgeMe }) =>
+      change(id, (g) => ({
+        title,
+        target,
+        color,
+        finishBy: finishBy === undefined ? g.finishBy : finishBy,
+        checkInDay: checkInDay === undefined ? g.checkInDay : checkInDay,
+        nudgeMe: nudgeMe ?? g.nudgeMe,
+      })),
     async checkIn(id, { photo: _, ...entry }) {
-      change(id, (g) => ({ checkIns: [entry, ...g.checkIns.filter((c) => c.week !== entry.week)] }));
+      change(id, (g) => {
+        const at = g.checkIns.find((c) => c.week === entry.week)?.at ?? new Date().toISOString();
+        return { checkIns: [{ ...entry, at }, ...g.checkIns.filter((c) => c.week !== entry.week)] };
+      });
       write({ weeks: [...new Set([entry.week, ...(read().weeks ?? [])])] });
     },
     share: async (id, pal) => change(id, (g) => ({ sharedWith: [...g.sharedWith, pal] })),

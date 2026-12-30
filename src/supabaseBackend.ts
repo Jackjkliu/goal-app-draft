@@ -132,10 +132,10 @@ export function supabaseBackend(
       const who = await user();
       if (!who) throw new Error('Not signed in');
       // Row security decides what comes back: your own rows and what pals share.
-      const [goals, people, weeks, pals, social, notices, kept, known, codes, together] = await Promise.all([
+      const [goals, people, weeks, pals, social, notices, kept, known, codes, together, mutes] = await Promise.all([
         db
           .from('goals')
-          .select('id, title, target, color, photo, owner, entries(week_start, text, met, next, photo, entry_reactions(person, kind)), goal_shares(pal), finish_by, photo_fade, daily, goal_days(day, note, shared, run), ideas_open, all_pals, goal_ideas(id, person, text, liked, created_at, idea_votes(person))')
+          .select('id, title, target, color, photo, owner, entries(week_start, created_at, text, met, next, photo, entry_reactions(person, kind)), goal_shares(pal, shared_at), created_at, check_in_day, nudge_me, finish_by, photo_fade, daily, goal_days(day, note, shared, run), ideas_open, all_pals, goal_ideas(id, person, text, liked, created_at, idea_votes(person))')
           .order('created_at'),
         db.from('profiles').select('id, username, avatar, cover').order('username'),
         db.from('active_weeks').select('week_start, was_shared, was_private, reached').order('week_start', { ascending: false }),
@@ -149,6 +149,7 @@ export function supabaseBackend(
         call('my_people') as Promise<Pick<Home, 'requests' | 'asked' | 'blocked'>>,
         db.from('recovery_codes').select('created_at'),
         call('my_group_goals') as Promise<Saved<Home['groupGoals'][number]>[]>,
+        db.from('goal_mutes').select('goal_id'),
       ]);
       if (goals.error) throw goals.error;
       if (people.error) throw people.error;
@@ -156,6 +157,8 @@ export function supabaseBackend(
       if (pals.error) throw pals.error;
       if (kept.error) throw kept.error;
       if (codes.error) throw codes.error;
+      if (mutes.error) throw mutes.error;
+      const muted = new Set(mutes.data.map((m) => m.goal_id));
       const edits: PhotoEdits = kept.data[0]?.edits ?? {};
       const palIds = new Set(pals.data.map((p) => (p.a === who.id ? p.b : p.a)));
       const photo = await photoLinks([
@@ -212,6 +215,7 @@ export function supabaseBackend(
           checkIns: g.entries
             .map((e) => ({
               week: e.week_start,
+              at: e.created_at,
               text: e.text,
               met: e.met,
               next: e.next,
@@ -221,6 +225,11 @@ export function supabaseBackend(
             .sort((a, b) => b.week.localeCompare(a.week)),
           sharedWith: g.owner === who.id ? g.goal_shares.map((share) => share.pal) : [],
           finishBy: g.finish_by,
+          checkInDay: g.check_in_day,
+          nudgeMe: g.nudge_me,
+          muted: muted.has(g.id),
+          // A pal can't see earlier check-ins, so for them it starts at the sharing.
+          since: g.owner === who.id ? g.created_at : g.goal_shares.find((share) => share.pal === who.id)?.shared_at,
           daily: g.daily,
           days: [...g.goal_days].sort((a, b) => b.day.localeCompare(a.day)),
           ideasOpen: g.ideas_open,
@@ -231,15 +240,25 @@ export function supabaseBackend(
         })),
       };
     },
-    async addGoal({ finishBy, fade, ...fields }) {
+    async addGoal({ finishBy, fade, checkInDay, nudgeMe, ...fields }) {
       const id = randomId();
-      const { error } = await db.from('goals').insert({ id, ...fields, finish_by: finishBy, photo_fade: fade });
+      const { error } = await db.from('goals').insert({
+        id,
+        ...fields,
+        finish_by: finishBy,
+        photo_fade: fade,
+        check_in_day: checkInDay,
+        nudge_me: nudgeMe,
+      });
       if (error) throw error;
       return id;
     },
-    // An undefined finishBy or fade stays as it was.
-    async editGoal(goal, { finishBy, fade, ...fields }) {
-      const { error } = await db.from('goals').update({ ...fields, finish_by: finishBy, photo_fade: fade }).eq('id', goal);
+    // Anything undefined stays as it was.
+    async editGoal(goal, { finishBy, fade, checkInDay, nudgeMe, ...fields }) {
+      const { error } = await db
+        .from('goals')
+        .update({ ...fields, finish_by: finishBy, photo_fade: fade, check_in_day: checkInDay, nudge_me: nudgeMe })
+        .eq('id', goal);
       if (error) throw error;
     },
     async checkIn(goal, { week, ...entry }) {
@@ -279,6 +298,12 @@ export function supabaseBackend(
       if (error) throw error;
       // The account is gone either way, so a failure here isn't worth reporting.
       await db.auth.signOut({ scope: 'local' });
+    },
+    async muteGoal(goal, yes) {
+      const { error } = yes
+        ? await db.from('goal_mutes').insert({ goal_id: goal })
+        : await db.from('goal_mutes').delete().eq('goal_id', goal);
+      if (error && error.code !== '23505') throw error;
     },
     async askForIdeas(goal, open) {
       const { error } = await db.from('goals').update({ ideas_open: open }).eq('id', goal);
