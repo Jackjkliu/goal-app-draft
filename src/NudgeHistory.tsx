@@ -100,7 +100,7 @@ export function NudgeHistory({
         <Label color={c.muted}>No nudges between you and {name} yet. They’ll be saved here.</Label>
       )}
       {/* Waits for the list, so it doesn't jump down as that arrives. */}
-      {nudge && (top || nudges || message) && <Button primary label={top?.sender === pal ? 'Nudge back' : 'Nudge ' + name} onPress={nudge} />}
+      {nudge && (top || nudges || message) && <Button primary label={top?.sender === pal ? 'Reply to ' + name : 'Nudge ' + name} onPress={nudge} />}
       {rest.length > 0 && (
         <View style={ui.block}>
           <Label kind="heading">{opened ? 'Other nudges' : 'Earlier nudges'}</Label>

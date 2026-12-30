@@ -373,6 +373,8 @@ export type GroupActions = {
   react: (owner: string, week: string, kind: Reaction | null) => void;
   vote: (person: string) => void;
   choose: () => void;
+  // Opens this week's check-in on the goal used here.
+  check: (goal: string) => void;
   settings: () => void;
 };
 export function GroupPage({
@@ -385,6 +387,7 @@ export function GroupPage({
   react,
   vote,
   choose,
+  check,
   settings,
   goals,
   daily,
@@ -401,6 +404,7 @@ export function GroupPage({
   const people = active(group);
   const pair = people.length < 3;
   const mine = home.goals.find((g) => g.id === people.find((m) => m.id === home.id)?.goal);
+  const checked = !!mine?.checkIns.some((e) => e.week === week);
   // A mark without a matching check-in is one that's no longer shown to the group.
   const posts = group.marks
     .flatMap((mark) => {
@@ -514,9 +518,19 @@ export function GroupPage({
               Your goal in this group
             </Label>
             <Label kind={mine ? 'heading' : 'body'}>
-              {mine ? mine.title : 'Pick a goal so your check-ins count here.'}
+              {mine ? mine.title : 'Pick one of your weekly goals. When you check in on it, it counts here.'}
             </Label>
-            <Button primary={!mine} label={mine ? 'Change goal' : 'Pick a goal'} onPress={choose} />
+            <View style={ui.wrap}>
+              {mine && (
+                <Button
+                  primary={!checked}
+                  icon={checked ? 'check' : undefined}
+                  label={checked ? 'Edit check-in' : 'Check in'}
+                  onPress={() => check(mine.id)}
+                />
+              )}
+              <Button primary={!mine} label={mine ? 'Change goal' : 'Pick a goal'} onPress={choose} />
+            </View>
           </View>
           {people.length === 1 && (
             <Label color={c.muted}>It’s just you so far. Tap the settings icon at the top to send a link or add pals.</Label>

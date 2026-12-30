@@ -1,4 +1,4 @@
-import { type ReactNode, useContext, useEffect } from 'react';
+import { type ComponentRef, type ReactNode, type Ref, useContext, useEffect } from 'react';
 import Animated, {
   FadeIn,
   ReduceMotion,
@@ -179,7 +179,7 @@ export function Field({
   placeholder: string;
   max?: number;
   multi?: boolean;
-  input?: TextInputProps;
+  input?: TextInputProps & { ref?: Ref<ComponentRef<typeof TextInput>> };
 }) {
   const c = usePalette(),
     f = useType();

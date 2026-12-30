@@ -4,7 +4,7 @@ import type { Backend, ChatMessage, Home } from './backend';
 import { dayLabel } from './days';
 import { useType } from './fonts';
 import type { Group } from './groupRules';
-import { Face, People } from './SharedPeople';
+import { Face, People, timeOf } from './SharedPeople';
 import { radius, size, space as s, usePalette } from './theme';
 import { useAction } from './useAction';
 import { Button, Label, Pressable, ui } from './ui';
@@ -12,7 +12,6 @@ import { dayOf } from './weeks';
 
 // The server sends this many messages at a time.
 const pageSize = 50;
-const timeOf = (at: string) => new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
 export function GroupChat({
   home,

@@ -2,13 +2,13 @@ import { useContext, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeInRight, useReducedMotion } from 'react-native-reanimated';
 import type { CheckIn, Home, SharedGoal } from './backend';
-import { Artwork } from './Artwork';
+import { Artwork, Icon } from './Artwork';
 import { responses } from './groupRules';
 import { ReactionButton } from './Groups';
 import { People } from './SharedPeople';
 import { usePalette } from './theme';
-import { Button, Label, fadeIn, ui } from './ui';
-import { weekLabel, weeksAgo } from './weeks';
+import { Button, Label, Pressable, fadeIn, ui } from './ui';
+import { targetFor, weekLabel, weeksAgo } from './weeks';
 
 // The group you see someone's goal through, if it wasn't shared straight with you.
 export const groupOf = (goal: SharedGoal, home: Home) =>
@@ -57,14 +57,34 @@ export function Reactions({
 }
 
 // One button per week. Tapping one opens what happened then.
-export function Entries({ home, goal, week }: { home: Home; goal: SharedGoal; week: string }) {
+export function Entries({ home, goal, week, check }: {
+  home: Home;
+  goal: SharedGoal;
+  week: string;
+  // Opens this week's check-in at next week's target.
+  check: () => void;
+}) {
   const latest = goal.checkIns[0]?.week;
   // Follows the newest week until someone picks another. Null means all closed.
   const [picked, pick] = useState<string | null>();
   const open = picked === undefined ? latest : picked;
   const entry = goal.checkIns.find((e) => e.week === open);
+  // Pals can't see every earlier week, so theirs could name the wrong target.
+  const target = goal.mine && entry && targetFor(goal, entry.week);
   const c = usePalette();
   const reduced = useReducedMotion();
+  const words = entry && (
+    <>
+      <View>
+        <Label kind="label" color={entry.met ? c.success : c.muted}>
+          {entry.met ? 'Target met' : 'Target still in progress'}
+        </Label>
+        {!!target && <Label kind="heading">{target}</Label>}
+      </View>
+      <Label>{entry.text}</Label>
+      <Label color={c.muted}>Next target · {entry.next}</Label>
+    </>
+  );
   return (
     <View style={ui.block}>
       <Label kind="heading">Check-ins</Label>
@@ -104,11 +124,15 @@ export function Entries({ home, goal, week }: { home: Home; goal: SharedGoal; we
               </Animated.View>
             </View>
           )}
-          <Label kind="label" color={entry.met ? c.success : c.muted}>
-            {entry.met ? 'Target met' : 'Target still in progress'}
-          </Label>
-          <Label>{entry.text}</Label>
-          <Label color={c.muted}>Next target · {entry.next}</Label>
+          {/* Only this week can still change. */}
+          {goal.mine && entry.week === week ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Edit this check-in" onPress={check} style={ui.row}>
+              <View style={[ui.fill, ui.tight]}>{words}</View>
+              <Icon name="right" color={c.muted} n={20} />
+            </Pressable>
+          ) : (
+            words
+          )}
           <Reactions home={home} goal={goal} entry={entry} week={week} />
         </Animated.View>
       )}

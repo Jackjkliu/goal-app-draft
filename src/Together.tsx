@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Platform, type TextInput, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import type { Backend, CheckInFields, GoalFields, Home, SharedGoal, Notice } from './backend';
 import { Artwork, Icon } from './Artwork';
@@ -136,6 +136,8 @@ export function Together({
   const person = home?.people[personId ?? ''];
   // The goal being talked through with the coach, if it exists yet.
   const [topic, setTopic] = useState<string>();
+  // Whether the check-in form opens at next week's target.
+  const [toNext, setToNext] = useState(false);
   // The group a new daily goal is being made for.
   const [dailyFor, setDailyFor] = useState<string>();
   const [groupTab, setGroupTab] = useState('Feed');
@@ -775,6 +777,7 @@ export function Together({
     if (screen === 'check' && goal)
       return (
         <CheckInForm
+          toNext={toNext}
           goal={goal}
           week={week}
           busy={busy}
@@ -917,7 +920,10 @@ export function Together({
               <Button
                 primary
                 label={goal.checkIns.some((e) => e.week === week) ? 'Edit check-in' : 'Check in'}
-                onPress={() => go('check')}
+                onPress={() => {
+                  setToNext(false);
+                  go('check');
+                }}
               />
             )}
             {coaching && !practicing && goal.mine && !audience(goal, home!).length && (
@@ -1034,7 +1040,10 @@ export function Together({
               remove={(idea) => act(() => backend.removeIdea(idea))}
             />
           )}
-          {!goal.daily && <Entries key={goal.id} home={home!} goal={goal} week={week} />}
+          {!goal.daily && <Entries key={goal.id} home={home!} goal={goal} week={week} check={() => {
+            setToNext(true);
+            go('check');
+          }} />}
           {goal.mine && <Button label="Delete goal" disabled={busy} onPress={() => go('deleteGoal')} />}
         </Page>
       );
@@ -1344,6 +1353,13 @@ export function Together({
             leave();
           }}
           choose={() => go('groupGoal')}
+          check={(id) => {
+            select(id);
+            setToNext(false);
+            // The goal then goes back to this group.
+            setOrigins({ ...origins, detail: 'group' });
+            go('check');
+          }}
           settings={() => {
             setGroupLink(undefined);
             go('groupSettings');
@@ -1382,6 +1398,7 @@ export function Together({
     const begin = (id: string, next: Screen) => {
       select(id);
       setOrigins({ ...origins, detail: 'list' });
+      setToNext(false);
       go(next);
     };
     const props = {
@@ -1633,7 +1650,9 @@ function CheckInForm({
   back,
   save,
   audience: watchers,
+  toNext,
 }: FormProps & {
+  toNext: boolean;
   goal: SharedGoal;
   week: string;
   audience: string[];
@@ -1649,6 +1668,16 @@ function CheckInForm({
   const [opened] = useState(week);
   const target = targetFor(goal, opened);
   const [aim, setAim] = useState('');
+  const nextField = useRef<ComponentRef<typeof TextInput>>(null);
+  useEffect(() => {
+    if (!toNext) return;
+    // A field can't be focused until the page has faded in.
+    const timer = setTimeout(() => {
+      nextField.current?.focus();
+      if (Platform.OS === 'web') (nextField.current as unknown as HTMLElement)?.scrollIntoView({ block: 'center' });
+    }, 230);
+    return () => clearTimeout(timer);
+  }, []);
   const c = usePalette();
   return (
     <Page title={old ? 'Edit check-in' : 'Check in'} back={back}>
@@ -1676,7 +1705,7 @@ function CheckInForm({
           ))}
         </View>
       </View>
-      <Field label="Next week’s target" placeholder="One specific step" value={next} set={setNext} />
+      <Field label="Next week’s target" placeholder="One specific step" value={next} set={setNext} input={{ ref: nextField }} />
       {!practicing && <Photo image={photo} set={setPhoto} />}
       {watchers.length > 0 && (
         <Label color={c.muted}>{watchers.join(', ')} will see this check-in.</Label>

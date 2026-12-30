@@ -201,9 +201,10 @@ export function ProfileForm({
   );
 }
 
+export const timeOf = (at: string) => new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 export function when(at: string) {
   const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000);
-  return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days + ' days ago';
+  return (days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days + ' days ago') + ', ' + timeOf(at);
 }
 export function noticeText(n: Notice) {
   if (n.kind === 'nudge') return n.name + ' sent you a nudge';
@@ -288,6 +289,7 @@ export function Notices({
                   {when(n.at)}
                   {n.read ? '' : ' · New'}
                 </Label>
+                {n.kind === 'nudge' && home.pals.some((p) => p.id === n.actor) && <Label kind="label">Tap to reply</Label>}
               </View>
               <Icon name="right" color={c.muted} n={18} />
             </View>
