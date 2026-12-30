@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Platform, type TextInput, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import type { Backend, CheckInFields, GoalFields, Home, SharedGoal, Notice } from './backend';
+import type { Backend, CheckInFields, GoalFields, Home, SharedGoal, Notice, SentNudge } from './backend';
 import { Artwork, Icon } from './Artwork';
 import { active, candidates, type Group } from './groupRules';
 import { Coach, coaching } from './Coach';
@@ -26,7 +26,7 @@ import { Tabs, type Tab } from './Network';
 import { updateSeen, type Seen } from './news';
 import { Social, Switcher } from './NetworkUI';
 import { Nudge } from './Nudge';
-import { NudgeHistory } from './NudgeHistory';
+import { NudgeHistory, NudgeWords } from './NudgeHistory';
 import { toJpeg } from './photos';
 import { Look, NoticeToggles, Toggle } from './Settings';
 import { GroupForm, GroupGoal, GroupList, GroupPage, GroupSettings } from './SharedGroups';
@@ -117,6 +117,8 @@ export function Together({
   const [togetherId, setTogetherId] = useState<string>();
   // The tapped notification, when nudges are opened from the bell.
   const [nudged, setNudged] = useState<Notice>();
+  // The nudge being replied to.
+  const [answering, setAnswering] = useState<SentNudge>();
   const [groupLink, setGroupLink] = useState<string>();
   // The newest message seen in each group's chat, on this device.
   const [chats, setChats] = useState<Record<string, number>>(() => JSON.parse(box().getItem(chatKey) ?? '{}'));
@@ -224,6 +226,13 @@ export function Together({
     setNudged(tapped);
     setPersonId(id);
     visit('nudges');
+  }
+  // A reply says what it answers. Anything else starts a nudge of its own.
+  function openNudge(id: string, reply?: SentNudge) {
+    setSent(undefined);
+    setAnswering(reply);
+    setPalId(id);
+    visit('nudge');
   }
   function openGoal(id: string) {
     select(id);
@@ -661,11 +670,7 @@ export function Together({
           goals={<TheirGoals home={home!} id={personId} week={week} open={openGoal} />}
           ask={() => act(() => backend.askPal(personId))}
           answer={(yes) => act(() => backend.answerPal(personId, yes))}
-          nudge={() => {
-            setSent(undefined);
-            setPalId(personId);
-            visit('nudge');
-          }}
+          nudge={() => openNudge(personId)}
           // Going back, if that's where this profile was opened from.
           history={() => (origins.person === 'nudges' ? leave() : openNudges(personId))}
           remove={() => {
@@ -1140,11 +1145,7 @@ export function Together({
           }}
           nudge={
             home!.pals.some((p) => p.id === personId)
-              ? () => {
-                  setSent(undefined);
-                  setPalId(personId);
-                  visit('nudge');
-                }
+              ? (reply) => openNudge(personId, reply)
               : undefined
           }
         />
@@ -1157,6 +1158,15 @@ export function Together({
           name={pal.name}
           opener={origins.nudge === 'group' && group ? `Pick a daily goal to do with us in ${group.name}!` : undefined}
           back={leave}
+          answering={
+            answering && (
+              <View style={ui.tight}>
+                <Label kind="label" color={c.muted}>Replying to</Label>
+                <NudgeWords nudge={answering} name={answering.sender === pal.id ? pal.name : 'You'} />
+              </View>
+            )
+          }
+          limit={() => backend.nudgesLeft(pal.id)}
           footnote={pal.name + ' will find it behind the bell in the app.'}
           notice={notice}
           send={async ({ message: text, quote, image }) => {
@@ -1165,7 +1175,7 @@ export function Together({
             await run(async () => {
               const shot = image && 'uri' in image ? { uri: image.uri } : undefined;
               await withPhotos([shot], [], async ([photo]) => {
-                full = !(await backend.nudge(pal.id, { message: text, quote, photo }));
+                full = !(await backend.nudge(pal.id, { message: text, quote, photo, ...(answering && { answering: answering.id }) }));
                 if (full) throw new Error('Limit');
               });
               worked = true;
@@ -1174,7 +1184,7 @@ export function Together({
               setNudged(undefined);
               show(origins.nudge === 'nudges' || origins.nudge === 'group' ? origins.nudge : 'list');
             });
-            if (full) setMessage('That’s 5 nudges to ' + pal.name + ' today. Try again tomorrow.');
+            if (full) setMessage('You’ve sent ' + pal.name + ' 5 nudges in the last day. Try again later.');
             return worked;
           }}
         />
@@ -1374,11 +1384,7 @@ export function Together({
           daily={{
             choose: () => go('groupDaily'),
             tick: (id) => void act(() => backend.tickDay(id, dayOf(new Date()), true)),
-            nudge: (id) => {
-              setSent(undefined);
-              setPalId(id);
-              visit('nudge');
-            },
+            nudge: openNudge,
             note: sentNote,
           }}
           chat={() => openChat(group.id)}
@@ -1455,11 +1461,7 @@ export function Together({
             busy={busy}
             part={part}
             setPart={setPart}
-            nudge={(id) => {
-              setSent(undefined);
-              setPalId(id);
-              visit('nudge');
-            }}
+            nudge={openNudge}
             answer={(id, yes) => act(() => backend.answerPal(id, yes))}
             choose={strangers.length ? () => go('picker') : undefined}
             groups={

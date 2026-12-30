@@ -89,6 +89,10 @@ const topics: { title: string; items: [question: string, ...answer: string[]][] 
         'Make a recovery code in Settings and keep it somewhere safe. It opens your account on any phone. Without one, clearing your browser or losing this phone means losing your account.',
       ],
       [
+        'How many nudges can I send?',
+        'Up to 5 a day to each friend, and replies count too. You’ll see how many you have left while you write one.',
+      ],
+      [
         'Will my phone get notifications?',
         'Not yet. Nudges and news wait behind the bell inside the app.',
       ],

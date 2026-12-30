@@ -222,10 +222,10 @@ test('the daily nudge limit is an answer, not an error', async () => {
 });
 
 test('nudge history asks for one pal’s nudges and keeps their order', async () => {
-  const row = { id: 'n', sender: 'a', message: 'Go!', quote: '', photo: null, created_at: '2026-12-29T01:00:00.123456+00:00' };
-  const { backend } = setup({ 'GET /rest/v1/nudges': { body: [row, { ...row, id: 'm', sender: id }] } });
+  const row = { id: 'n', sender: 'a', thread: null, message: 'Go!', quote: '', photo: null, at: '2026-12-29T01:00:00.123456+00:00' };
+  const { backend } = setup({ '/rest/v1/rpc/nudge_history': { body: [row, { ...row, id: 'm', sender: id }] } });
   const found = await backend.nudges('a', 50);
-  assert.deepEqual(found.map((n) => [n.id, n.sender, n.at]), [['n', 'a', row.created_at], ['m', id, row.created_at]]);
+  assert.deepEqual(found.map((n) => [n.id, n.sender, n.at]), [['n', 'a', row.at], ['m', id, row.at]]);
   await assert.rejects(setup({}).backend.nudges('a', 50));
 });
 

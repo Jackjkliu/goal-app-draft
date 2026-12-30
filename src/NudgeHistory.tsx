@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { Artwork } from './Artwork';
 import type { Backend, Home, Notice, SentNudge } from './backend';
+import { nudgeCards, type NudgeCard } from './nudges';
 import { Who, when } from './SharedPeople';
 import { usePalette } from './theme';
 import { useAction } from './useAction';
@@ -9,16 +10,35 @@ import { Button, Label, Page, ui } from './ui';
 
 const pageSize = 50;
 
-// A nudge and its notification are saved together, so their times match.
-// They can be written differently, so compare the moment and not the text.
+// Shown until the whole conversation arrives.
 const fromNotice = (n: Notice): SentNudge => ({
-  id: 'notice',
+  id: n.nudge ?? 'notice',
+  thread: n.thread,
   sender: n.actor,
   at: n.at,
   message: n.message ?? '',
   quote: n.quote ?? '',
   photo: n.photo,
 });
+
+// Who said it, when, and what.
+export function NudgeWords({ nudge: n, name, big }: { nudge: SentNudge; name: string; big?: boolean }) {
+  const c = usePalette();
+  return (
+    <View style={ui.tight}>
+      <Label kind="label" color={c.muted}>
+        {name + ' · ' + when(n.at)}
+      </Label>
+      {n.photo?.uri && (
+        <View style={ui.picture}>
+          <Artwork picture={n.photo} />
+        </View>
+      )}
+      {!!n.message && <Label kind={big ? 'title' : undefined}>{n.message}</Label>}
+      {!!n.quote && <Label kind="heading">“{n.quote}”</Label>}
+    </View>
+  );
+}
 
 // Every nudge between you and one pal, whoever sent it.
 export function NudgeHistory({
@@ -38,7 +58,7 @@ export function NudgeHistory({
   notice: ReactNode;
   back: () => void;
   // Missing when you aren't pals anymore.
-  nudge?: () => void;
+  nudge?: (reply?: SentNudge) => void;
 }) {
   const c = usePalette();
   const { run, busy, message } = useAction();
@@ -62,31 +82,32 @@ export function NudgeHistory({
   }, [home]);
 
   const name = home.people[pal]?.name ?? opened?.name ?? '';
+  const cards = nudges && nudgeCards(nudges);
   const tapped = opened && fromNotice(opened);
-  const top = tapped ? (nudges?.find((n) => n.sender === pal && +new Date(n.at) === +new Date(tapped.at)) ?? tapped) : nudges?.[0];
-  const rest = nudges?.filter((n) => n !== top) ?? [];
-  const words = (n: SentNudge, big: boolean) => (
-    <>
-      {n.photo?.uri && (
-        <View style={ui.picture}>
-          <Artwork picture={n.photo} />
-        </View>
-      )}
-      {!!n.message && <Label kind={big ? 'title' : undefined}>{n.message}</Label>}
-      {!!n.quote && <Label kind="heading">“{n.quote}”</Label>}
-    </>
-  );
-  const from = (n: SentNudge) => (n.sender === pal ? name : 'You') + ' · ' + when(n.at);
+  const top: NudgeCard | undefined = tapped
+    ? (cards?.find((card) => card.words.some((n) => n.id === tapped.id)) ?? { id: tapped.thread ?? tapped.id, words: [tapped] })
+    : cards?.[0];
+  const rest = cards?.filter((card) => card !== top) ?? [];
+  // Their turn or yours: the main button is a reply when they had the last word.
+  const theirs = top?.words.at(-1)?.sender === pal;
+  const show = ({ id, words }: NudgeCard, big: boolean) => {
+    const answer = words.filter((n) => n.sender === pal).at(-1);
+    return (
+      <View key={id} style={[ui.panel, { backgroundColor: c.surface }]}>
+        {words.map((n, i) => (
+          <View key={n.id} style={i > 0 && { marginLeft: 8, paddingLeft: 14, borderLeftWidth: 2, borderLeftColor: c.muted }}>
+            <NudgeWords nudge={n} name={n.sender === pal ? name : 'You'} big={big && !i} />
+          </View>
+        ))}
+        {nudge && answer && <Button primary={big && theirs} label={'Reply to ' + name} onPress={() => nudge(answer)} />}
+      </View>
+    );
+  };
   return (
     <Page title="Nudges" back={back}>
       <Who home={home} id={pal} n={48}>
         <View style={ui.fill}>
           <Label kind="heading">{name}</Label>
-          {top && (
-            <Label kind="label" color={c.muted}>
-              {top.sender === pal ? when(top.at) : from(top)}
-            </Label>
-          )}
         </View>
       </Who>
       {notice}
@@ -95,24 +116,17 @@ export function NudgeHistory({
           <Label>{message}</Label>
         </View>
       )}
-      {top && <View style={[ui.panel, { backgroundColor: c.surface }]}>{words(top, true)}</View>}
+      {top && show(top, true)}
       {nudges?.length === 0 && !top && (
         <Label color={c.muted}>No nudges between you and {name} yet. They’ll be saved here.</Label>
       )}
       {/* Waits for the list, so it doesn't jump down as that arrives. */}
-      {nudge && (top || nudges || message) && <Button primary label={top?.sender === pal ? 'Reply to ' + name : 'Nudge ' + name} onPress={nudge} />}
+      {nudge && (top || nudges || message) && <Button primary={!theirs} label={'Nudge ' + name} onPress={() => nudge()} />}
       {rest.length > 0 && (
         <View style={ui.block}>
           <Label kind="heading">{opened ? 'Other nudges' : 'Earlier nudges'}</Label>
-          {rest.map((n) => (
-            <View key={n.id} style={[ui.panel, { backgroundColor: c.surface }]}>
-              <Label kind="label" color={c.muted}>
-                {from(n)}
-              </Label>
-              {words(n, false)}
-            </View>
-          ))}
-          {nudges!.length === count && (
+          {rest.map((card) => show(card, false))}
+          {cards!.length === count && (
             <Button
               label="Show older nudges"
               disabled={busy}

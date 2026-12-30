@@ -1,3 +1,4 @@
+import type { NudgeLimit } from './nudges.ts';
 import type { GoalDay } from './days';
 import type { Group, GroupInvite } from './groupRules.ts';
 import type { GroupGoal, GroupGoalFields } from './groupGoalRules.ts';
@@ -29,9 +30,12 @@ export type Notice = {
   message: string | null;
   quote: string | null;
   photo?: Photo;
+  // The nudge it's about, and the first nudge it belongs with when it's a reply.
+  nudge: string | null;
+  thread: string | null;
 };
-// A nudge between you and a pal. The sender is one of you.
-export type SentNudge = { id: string; sender: string; at: string; message: string; quote: string; photo?: Photo };
+// A nudge between you and a pal. The sender is one of you. A reply has the first nudge as its thread.
+export type SentNudge = { id: string; thread: string | null; sender: string; at: string; message: string; quote: string; photo?: Photo };
 export type SharedGoal = {
   id: string;
   title: string;
@@ -161,8 +165,10 @@ export type Backend = {
     edits: PhotoEdits;
   }): Promise<void>;
   // False once this pal has had five from you in a day.
-  nudge(pal: string, note: { message: string; quote: string; photo: string | null }): Promise<boolean>;
-  // Between you and this pal, both ways. The latest ones, newest first.
+  nudge(pal: string, note: { message: string; quote: string; photo: string | null; answering?: string }): Promise<boolean>;
+  // How many more this pal can get from you, and when the next one opens up if that's none.
+  nudgesLeft(pal: string): Promise<NudgeLimit>;
+  // Between you and this pal, both ways, newest first: the latest few with all their replies.
   nudges(pal: string, count: number): Promise<SentNudge[]>;
   tickDay(goal: string, day: string, yes: boolean): Promise<void>;
   // Shows a day to the pals who can see the goal. A null note hides it again.
@@ -232,6 +238,7 @@ export function practiceBackend(box: Box): Backend {
     editProfile: async ({ username }) => write({ me: { username } }),
     nudge: needsServer,
     nudges: needsServer,
+    nudgesLeft: needsServer,
     tickDay: async () => {},
     shareDay: async () => {},
     readNotices: async () => {},

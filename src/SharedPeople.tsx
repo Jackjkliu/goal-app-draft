@@ -207,7 +207,7 @@ export function when(at: string) {
   return (days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days + ' days ago') + ', ' + timeOf(at);
 }
 export function noticeText(n: Notice) {
-  if (n.kind === 'nudge') return n.name + ' sent you a nudge';
+  if (n.kind === 'nudge') return n.name + (n.thread ? ' replied to your nudge' : ' sent you a nudge');
   if (n.kind === 'pal') return 'You and ' + n.name + ' are pals now';
   if (n.kind === 'pal_request') return n.name + ' wants to be your pal';
   if (n.kind === 'shared') return n.name + ' shared “' + n.title + '” with you';

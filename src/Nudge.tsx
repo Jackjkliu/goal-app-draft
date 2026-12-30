@@ -6,6 +6,7 @@ import { Artwork } from './Artwork';
 import { Photo } from './Forms';
 import { Label, Page, Field, Button, ui } from './ui';
 import type { Picture } from './data';
+import { limitText, type NudgeLimit } from './nudges';
 import { usePalette } from './theme';
 
 export type Note = { message: string; quote: string; image?: Picture };
@@ -44,6 +45,8 @@ export function Nudge({
   opener = '',
   back,
   send,
+  answering,
+  limit,
   footnote = 'Preview only. This stays on your phone and won’t send a message.',
   notice,
 }: {
@@ -55,6 +58,10 @@ export function Nudge({
   back: () => void;
   // Resolve to false to stay here, for example when sending failed.
   send: (note: Note) => void | Promise<boolean>;
+  // What this replies to, shown above it.
+  answering?: ReactNode;
+  // Looks up how many more this person can get today.
+  limit?: () => Promise<NudgeLimit>;
   footnote?: string;
   notice?: ReactNode;
 }) {
@@ -63,6 +70,12 @@ export function Nudge({
   const [review, preview] = useState(!!previous);
   const [quote, attach] = useState(!!previous?.quote);
   const [sending, start] = useState(false);
+  const [rule, setRule] = useState<NudgeLimit>();
+  useEffect(() => {
+    // Quiet: the server checks the limit again when it's sent.
+    limit?.().then(setRule, () => {});
+  }, []);
+  const word = answering ? 'reply' : 'nudge';
   const reduced = useNudgeMotion();
   const note = readyNote(draft, name, quote);
   const example = !draft.message.trim() && !!note.message;
@@ -83,7 +96,7 @@ export function Nudge({
     <Page
       key={review ? 'preview' : 'edit'}
       scrollKey={sending ? 'sending' : 'compose'}
-      title={review ? 'Nudge preview' : 'Nudge'}
+      title={answering ? (review ? 'Reply preview' : 'Reply') : review ? 'Nudge preview' : 'Nudge'}
       back={back}
     >
       <View style={ui.row}>
@@ -95,6 +108,7 @@ export function Nudge({
           <Label kind="heading">{name}</Label>
         </View>
       </View>
+      {answering}
       {review ? (
         <Animated.View entering={FadeIn.duration(200)} style={ui.block}>
           <View style={[ui.panel, { backgroundColor: c.surface }]}>
@@ -119,13 +133,15 @@ export function Nudge({
           <Button
             primary
             disabled={sending}
-            label={sending ? 'Sending…' : 'Send nudge'}
+            label={sending ? 'Sending…' : 'Send ' + word}
             onPress={() => start(true)}
           />
-          <Button disabled={sending} label="Edit nudge" onPress={() => preview(false)} />
+          <Button disabled={sending} label={'Edit ' + word} onPress={() => preview(false)} />
         </Animated.View>
       ) : (
         <>
+          {/* On top, so it's seen before writing something that can't be sent. */}
+          {rule?.left === 0 && <Label>{limitText(rule, name)}</Label>}
           <Field
             label="Message"
             placeholder={'Ex. ' + exampleFor(name)}
@@ -168,9 +184,16 @@ export function Nudge({
           <Photo image={draft.image} set={(image) => set({ ...draft, image })} />
           <Button
             primary
-            label="Preview nudge"
+            disabled={rule?.left === 0}
+            label={'Preview ' + word}
             onPress={() => preview(true)}
           />
+          {/* Below the button, so it doesn't move as this arrives. */}
+          {!!rule?.left && (
+            <Label kind="label" color={c.muted}>
+              {limitText(rule, name)}
+            </Label>
+          )}
         </>
       )}
     </Page>

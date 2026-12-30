@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClientOptions } from '@supabase/supabase-js';
-import type { Backend, Home, Notice, Photo, PhotoEdit, PhotoEdits } from './backend.ts';
+import type { Backend, Home, Notice, Photo, PhotoEdit, PhotoEdits, SentNudge } from './backend.ts';
+import type { NudgeLimit } from './nudges.ts';
 
 // This key ships inside the app, so it must be the one the database rules apply to.
 // The database keeps a photo's file name. The app needs a link to it.
@@ -330,17 +331,11 @@ export function supabaseBackend(
       if (error) throw error;
       return true;
     },
+    nudgesLeft: (pal) => call('nudges_left', { pal }) as Promise<NudgeLimit>,
     async nudges(pal, count) {
-      // Row security keeps this to nudges you sent or received.
-      const { data, error } = await db
-        .from('nudges')
-        .select('id, sender, message, quote, photo, created_at')
-        .or(`sender.eq.${pal},recipient.eq.${pal}`)
-        .order('created_at', { ascending: false })
-        .limit(count);
-      if (error) throw error;
-      const photo = await photoLinks(data.map((n) => n.photo));
-      return data.map(({ created_at, ...n }) => ({ ...n, at: created_at, photo: photo(n.photo) }));
+      const list = (await call('nudge_history', { pal, many: count })) as (Omit<SentNudge, 'photo'> & { photo: string | null })[];
+      const photo = await photoLinks(list.map((n) => n.photo));
+      return list.map((n) => ({ ...n, photo: photo(n.photo) }));
     },
     async tickDay(goal, day, yes) {
       const days = db.from('goal_days');
