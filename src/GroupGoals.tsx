@@ -8,6 +8,8 @@ import { addDays } from './days';
 import { Card } from './Deck';
 import { didIt, groupRun, mayChange, periodOf, progress, runText, type GroupGoal } from './groupGoalRules';
 import { Who } from './SharedPeople';
+import { MyMarks } from './Tags';
+import type { Marks } from './order';
 import { isGoalColor, space as s, usePalette } from './theme';
 import { Button, Label, Page, ui } from './ui';
 import { dayOf, finishText, mondayOf } from './weeks';
@@ -25,6 +27,8 @@ export function groupCard(goal: GroupGoal, home: Home): Goal {
     color: isGoalColor(goal.color) ? goal.color : 'moss',
     image: goal.photo?.uri ? goal.photo : undefined,
     fade: goal.fade,
+    tag: goal.tag,
+    pinned: goal.pinned,
     finish: goal.finishBy ? finishText(goal.finishBy, today) : undefined,
     pals: [],
     groups: [home.groups.find((g) => g.id === goal.group)?.name ?? 'Your group'],
@@ -84,6 +88,8 @@ export function GroupGoalPage({
   notice,
   back,
   mark,
+  tags,
+  organize,
   edit,
   remove,
 }: {
@@ -93,6 +99,9 @@ export function GroupGoalPage({
   notice: ReactNode;
   back: () => void;
   mark: (day: string, yes: boolean) => void;
+  // The tags you already use, and saving your own tag or pin.
+  tags: string[];
+  organize: (marks: Marks) => void;
   edit: () => void;
   remove: () => void;
 }) {
@@ -178,6 +187,7 @@ export function GroupGoalPage({
           );
         })}
       </View>
+      <MyMarks goal={goal} tags={tags} busy={busy} mark={organize} />
       {mayChange(goal, home.id) && <Button label="Delete group goal" disabled={busy} onPress={() => ask(true)} />}
     </Page>
   );

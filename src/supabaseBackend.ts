@@ -132,7 +132,7 @@ export function supabaseBackend(
       const who = await user();
       if (!who) throw new Error('Not signed in');
       // Row security decides what comes back: your own rows and what pals share.
-      const [goals, people, weeks, pals, social, notices, kept, known, codes, together, mutes] = await Promise.all([
+      const [goals, people, weeks, pals, social, notices, kept, known, codes, together, mutes, organized] = await Promise.all([
         db
           .from('goals')
           .select('id, title, target, color, photo, owner, entries(week_start, created_at, text, met, next, photo, entry_reactions(person, kind)), goal_shares(pal, shared_at), created_at, check_in_day, nudge_me, finish_by, photo_fade, daily, goal_days(day, note, shared, run), ideas_open, all_pals, goal_ideas(id, person, text, liked, created_at, idea_votes(person))')
@@ -150,6 +150,7 @@ export function supabaseBackend(
         db.from('recovery_codes').select('created_at'),
         call('my_group_goals') as Promise<Saved<Home['groupGoals'][number]>[]>,
         db.from('goal_mutes').select('goal_id'),
+        db.from('goal_marks').select('goal_id, group_goal_id, tag, pinned'),
       ]);
       if (goals.error) throw goals.error;
       if (people.error) throw people.error;
@@ -158,6 +159,10 @@ export function supabaseBackend(
       if (kept.error) throw kept.error;
       if (codes.error) throw codes.error;
       if (mutes.error) throw mutes.error;
+      if (organized.error) throw organized.error;
+      const marks = new Map(
+        organized.data.map((m) => [m.goal_id ?? m.group_goal_id, { tag: m.tag as string, pinned: m.pinned as boolean }]),
+      );
       const muted = new Set(mutes.data.map((m) => m.goal_id));
       const edits: PhotoEdits = kept.data[0]?.edits ?? {};
       const palIds = new Set(pals.data.map((p) => (p.a === who.id ? p.b : p.a)));
@@ -198,7 +203,7 @@ export function supabaseBackend(
         edits: { avatar: full(edits.avatar), cover: full(edits.cover) },
         groups: social.groups.map((g) => ({ ...g, photo: photo(g.photo) })),
         groupInvites: social.invites.map((g) => ({ ...g, photo: photo(g.photo) })),
-        groupGoals: together.map((g) => ({ ...g, photo: photo(g.photo) })),
+        groupGoals: together.map((g) => ({ ...g, ...marks.get(g.id), photo: photo(g.photo) })),
         notices: notices.map((n) => ({ ...n, photo: photo(n.photo) })),
         pals: people.data.filter((p) => palIds.has(p.id)).map((p) => ({ id: p.id, name: p.username })),
         goals: goals.data.map((g) => ({
@@ -228,6 +233,7 @@ export function supabaseBackend(
           checkInDay: g.check_in_day,
           nudgeMe: g.nudge_me,
           muted: muted.has(g.id),
+          ...marks.get(g.id),
           // A pal can't see earlier check-ins, so for them it starts at the sharing.
           since: g.owner === who.id ? g.created_at : g.goal_shares.find((share) => share.pal === who.id)?.shared_at,
           daily: g.daily,
@@ -305,6 +311,7 @@ export function supabaseBackend(
         : await db.from('goal_mutes').delete().eq('goal_id', goal);
       if (error && error.code !== '23505') throw error;
     },
+    markGoal: (goal, { tag, pinned }) => call('mark_goal', { goal, words: tag, pin: pinned }),
     async askForIdeas(goal, open) {
       const { error } = await db.from('goals').update({ ideas_open: open }).eq('id', goal);
       if (error) throw error;

@@ -1,11 +1,13 @@
 import { Pressable } from './ui';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Avatar, Bell } from './NetworkUI';
 import { Identity } from './ProfileEditor';
 import type { Draft } from './data';
 import { fadeIn } from './ui';
-import { Platform, View, type ViewStyle } from 'react-native';
+import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
 import Animated, {
+  ReduceMotion,
+  withTiming,
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
@@ -25,6 +27,7 @@ export type Actions = {
   check: (g: Goal) => void;
   edit: (g: Goal) => void;
   audience: (g: Goal) => Viewers;
+  pin?: (g: Goal) => void;
 };
 // Friends and groups each get their own icon, side by side while they fit.
 export function Visibility({ pals, groups, ink, lead = '' }: Viewers & { ink: string; lead?: string }) {
@@ -50,10 +53,37 @@ export function Visibility({ pals, groups, ink, lead = '' }: Viewers & { ink: st
   );
 }
 
+// The filled pin fades in over the outline.
+function PinButton({ pinned, title, press }: { pinned: boolean; title: string; press: () => void }) {
+  const c = usePalette();
+  const full = useSharedValue(pinned ? 1 : 0);
+  useEffect(() => {
+    full.value = withTiming(pinned ? 1 : 0, { duration: 210, reduceMotion: ReduceMotion.Never });
+  }, [pinned, full]);
+  const style = useAnimatedStyle(() => ({ opacity: full.value }));
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={(pinned ? 'Unpin ' : 'Pin ') + title}
+      accessibilityState={{ selected: pinned }}
+      onPress={press}
+      style={[ui.button, { backgroundColor: c.raised }]}
+    >
+      <View>
+        <Icon name="pin" color={c.text} n={20} />
+        <Animated.View style={[StyleSheet.absoluteFill, style]}>
+          <Icon name="pinned" color={c.text} n={20} />
+        </Animated.View>
+      </View>
+    </Pressable>
+  );
+}
+
 export function Card({
   g,
   list,
   index,
+  from = 0,
   scroll,
   actions,
   still,
@@ -66,6 +96,8 @@ export function Card({
   g: Goal;
   list: boolean;
   index: number;
+  // How far down the page the cards start.
+  from?: number;
   scroll: SharedValue<number>;
   actions: Actions;
 }) {
@@ -82,7 +114,7 @@ export function Card({
   const web = Platform.OS === 'web';
   const motion = useAnimatedStyle(() => {
     if (web || !stack || !top) return { transform: [{ translateY: 0 }] };
-    return { transform: [{ translateY: Math.max(0, scroll.value - top + inset) }] };
+    return { transform: [{ translateY: Math.max(0, scroll.value - from - top + inset) }] };
   });
   const done = g.group ? g.group.done : g.daily ? g.daily.done : !!current;
   const when = g.group && !g.group.daily ? 'this week' : 'today';
@@ -141,6 +173,11 @@ export function Card({
           <Label kind={list ? 'heading' : 'title'} color={ink} lines={list ? 2 : 3}>
             {g.title}
           </Label>
+          {!!g.tag && (
+            <View style={{ alignSelf: 'flex-start' }}>
+              <DailyTag ink={ink} text={g.tag} />
+            </View>
+          )}
           {!!g.daily?.run && (
             <Label kind="label" color={ink}>
               {g.daily.run} {g.daily.run === 1 ? 'day' : 'days'} in a row
@@ -172,15 +209,20 @@ export function Card({
         <View style={{ height: s.sm }} />
       ) : (
       <View
-        style={[ui.wrap, { paddingHorizontal: list ? s.lg : s.xl, paddingBottom: list ? s.lg : s.xl }]}
+        style={[ui.row, { alignItems: 'flex-end', paddingHorizontal: list ? s.lg : s.xl, paddingBottom: list ? s.lg : s.xl }]}
       >
-        {!g.target && !g.daily && !g.group && <Button label="Set weekly target" onPress={() => actions.edit(g)} />}
-        <Button
-          primary={solid}
-          label={label}
-          icon={done ? 'check' : undefined}
-          onPress={() => actions.check(g)}
-        />
+        <View style={[ui.wrap, ui.fill]}>
+          {!g.target && !g.daily && !g.group && <Button label="Set weekly target" onPress={() => actions.edit(g)} />}
+          <Button
+            primary={solid}
+            label={label}
+            icon={done ? 'check' : undefined}
+            onPress={() => actions.check(g)}
+          />
+        </View>
+        {actions.pin && (
+          <PinButton pinned={!!g.pinned} title={g.title} press={() => actions.pin?.(g)} />
+        )}
       </View>
       )}
     </Animated.View>

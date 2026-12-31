@@ -27,6 +27,9 @@ export type Goal = Audience & {
   // Set for a goal a whole group does together.
   group?: { daily: boolean; done: boolean; status: string };
   image?: Picture;
+  // Your own way of organizing it, which nobody else sees.
+  tag?: string;
+  pinned?: boolean;
   entries: Entry[];
   updated?: number;
 };

@@ -9,6 +9,9 @@ import { DailyTag, ProudDay } from './DailyGoal';
 import { dayRun } from './days';
 import { groupCard, type GroupGoalActions } from './GroupGoals';
 import { groupRun } from './groupGoalRules';
+import { arrange, tagsOf, type Marks, type Sort } from './order';
+import { useReorder } from './Reveal';
+import { SortBar } from './Tags';
 import { feed, isNewCheckIn, latestNews, type Seen } from './news';
 import { Bell, Switcher, NewTag } from './NetworkUI';
 import { Identity } from './ProfileEditor';
@@ -45,6 +48,8 @@ const asCard = (goal: SharedGoal, home: Home, week: string): Goal => ({
   finish: goal.finishBy ? finishText(goal.finishBy, dayOf(new Date())) : undefined,
   image: goal.photo?.uri ? goal.photo : undefined,
   fade: goal.fade,
+  tag: goal.tag,
+  pinned: goal.pinned,
   ...viewers(goal, home),
   entries: goal.checkIns.map(({ photo: _, reactions: __, ...entry }) => ({ ...entry, week: weeksAgo(entry.week, week) })),
 });
@@ -368,7 +373,13 @@ export function MeTab({
   profile,
   coach,
   together,
+  sort,
+  setSort,
+  organize,
 }: Props & {
+  sort: Sort;
+  setSort: (sort: Sort) => void;
+  organize: (goal: string, marks: Marks) => void;
   // For the goals you share with a whole group.
   together: GroupGoalActions;
   profile: () => void;
@@ -387,10 +398,14 @@ export function MeTab({
   });
   const cards = home.goals.filter((g) => g.mine).map((g) => asCard(g, home, week));
   const shared = home.groupGoals.map((g) => groupCard(g, home));
+  const all = [...cards, ...shared];
+  const ordered = useReorder(arrange(all, sort));
+  const [from, setFrom] = useState(0);
   const actions: Actions = {
     open: (g) => (g.group ? together : { open }).open(g.id),
     check: (g) => (g.group ? together : { check }).check(g.id),
     edit: (g) => edit(g.id),
+    pin: (g) => organize(g.id, { pinned: !g.pinned }),
     audience: ({ pals, groups }) => ({ pals, groups }),
   };
   const me = home.people[home.id] ?? { name: username };
@@ -423,7 +438,7 @@ export function MeTab({
             <View style={ui.fill}>
               <Button label="Edit profile" icon="edit" onPress={profile} />
             </View>
-            {cards.length + shared.length > 0 && (
+            {all.length > 0 && (
               <Button
                 compact
                 label={list ? 'Show stack' : 'Show list'}
@@ -451,9 +466,12 @@ export function MeTab({
         </View>
         {coach && <Button label="Think through a new goal" onPress={coach} />}
         {!cards.length && <NoGoals home={home} week={week} add={add} />}
-        {[...cards, ...shared].map((g, i) => (
-          <Card key={g.id} g={g} index={i} scroll={scroll} list={list} actions={actions} />
-        ))}
+        {all.length > 1 && <SortBar sort={sort} set={setSort} tagged={tagsOf(all).length > 0} />}
+        <Animated.View onLayout={(e) => setFrom(e.nativeEvent.layout.y)} style={[ui.block, ordered.style]}>
+          {ordered.items.map((g, i) => (
+            <Card key={g.id} g={g} index={i} from={from} scroll={scroll} list={list} actions={actions} />
+          ))}
+        </Animated.View>
       </Animated.ScrollView>
     </Tab>
   );

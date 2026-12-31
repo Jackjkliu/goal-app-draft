@@ -4,6 +4,7 @@ import type { Group, GroupInvite } from './groupRules.ts';
 import type { GroupGoal, GroupGoalFields } from './groupGoalRules.ts';
 import type { Crop } from './crop.ts';
 import type { Reaction } from './rules.ts';
+import type { Marks } from './order.ts';
 import { mondayOf } from './weeks.ts';
 
 export type Me = { username: string };
@@ -36,7 +37,8 @@ export type Notice = {
 };
 // A nudge between you and a pal. The sender is one of you. A reply has the first nudge as its thread.
 export type SentNudge = { id: string; thread: string | null; sender: string; at: string; message: string; quote: string; photo?: Photo };
-export type SharedGoal = {
+// The tag and pin are only filled in for your own goals.
+export type SharedGoal = Marks & {
   id: string;
   title: string;
   target: string;
@@ -185,6 +187,8 @@ export type Backend = {
   readNotices(id?: Notice['id']): Promise<void>;
   clearNotices(newest: number, keepNudges: boolean): Promise<void>;
   muteGoal(goal: string, yes: boolean): Promise<void>;
+  // Your own tag and pin, for your goals and your groups' goals. Anything left out stays as it was.
+  markGoal(goal: string, marks: Marks): Promise<void>;
   // The person who creates a group is its admin.
   createGroup(fields: GroupFields & { membersEdit: boolean }, week: string): Promise<string>;
   editGroup(group: string, fields: GroupFields): Promise<void>;
@@ -253,6 +257,7 @@ export function practiceBackend(box: Box): Backend {
     readNotices: async () => {},
     clearNotices: async () => {},
     muteGoal: needsServer,
+    markGoal: async (id, marks) => change(id, () => marks),
     createGroup: needsServer,
     editGroup: needsServer,
     letMembersEdit: needsServer,

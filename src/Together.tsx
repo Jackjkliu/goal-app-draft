@@ -17,6 +17,8 @@ import { Photo } from './Forms';
 import { GroupChat } from './GroupChat';
 import { PickDaily } from './GroupDailies';
 import { GroupGoalPage } from './GroupGoals';
+import { asSort, cleanTag, tagsOf, type Marks } from './order';
+import { PinToggle, TagPicker } from './Tags';
 import { didIt, mayChange, periodOf } from './groupGoalRules';
 import { DailyPanel, DailyTag } from './DailyGoal';
 import { CardLook, CheckInDay, FinishBy, useBackground } from './GoalLook';
@@ -63,6 +65,7 @@ const seenKey = 'goal-app.seen.v1';
 const introKey = 'goal-app.intro.v1';
 const promptKey = 'goal-app.prompts.v1';
 const clearedKey = 'goal-app.cleared.v1';
+const sortKey = 'goal-app.sort.v1';
 const chatKey = 'goal-app.chat.v1';
 const box = () => (practicing ? sessionStorage : localStorage);
 
@@ -102,6 +105,7 @@ export function Together({
   const [screen, show] = useState<Screen>(landing ? 'group' : 'list');
   const [tab, setTab] = useState<Tab>(landing ? 'Network' : 'Goals');
   const [asList, setAsList] = useState(false);
+  const [sort, setSort] = useState(() => asSort(box().getItem(sortKey)));
   // The intro plays once on each device. Only people starting out get its question.
   const [intro, setIntro] = useState<'wait' | 'ask' | 'words' | 'none'>(() =>
     box().getItem(introKey) ? 'none' : 'wait',
@@ -383,6 +387,10 @@ export function Together({
       await action();
       await refresh();
     });
+  const tags = tagsOf([...(home?.goals ?? []), ...(home?.groupGoals ?? [])]);
+  const organize = (id: string, marks: Marks) => {
+    if (!busy) void act(() => backend.markGoal(id, marks));
+  };
   // Changes the target wherever targetFor reads it from.
   function setTarget(goal: SharedGoal, target: string) {
     const { entry } = aimFor(goal, week);
@@ -448,6 +456,7 @@ export function Together({
             setDailyFor(undefined);
             go(dailyFor ? 'groupDaily' : 'list');
           }}
+          tags={tags}
           save={(fields) =>
             run(async () => {
               let id = '';
@@ -455,9 +464,11 @@ export function Together({
                 id = await backend.addGoal({ title: fields.title, target: fields.target, color: fields.color, finishBy: fields.finishBy, daily: fields.daily, fade: fields.fade, checkInDay: fields.checkInDay, nudgeMe: fields.nudgeMe, photo });
               });
               setFirstTitle('');
+              const tag = cleanTag(fields.tag, tags);
               // The goal exists from here on, so a failure mustn't lead to making it twice.
               const { pals, groups, all } = fields.watchers;
               const results = await Promise.allSettled([
+                ...(tag ? [backend.markGoal(id, { tag })] : []),
                 ...(all && !practicing ? [backend.shareWithAll(id, true, week)] : pals.map((p) => backend.share(id, p, week))),
                 ...groups.map((g) => backend.setGroupGoal(g, id, week)),
                 ...(dailyFor && fields.daily ? [backend.setGroupDaily(dailyFor, id, week)] : []),
@@ -466,7 +477,7 @@ export function Together({
               show(dailyFor ? 'group' : 'list');
               await refresh();
               if (results.some((result) => result.status === 'rejected'))
-                setMessage('Your goal is saved, but sharing it didn’t work. Open it to try again.');
+                setMessage('Your goal is saved, but its tag or sharing didn’t work. Open it to try again.');
             })
           }
         />
@@ -489,12 +500,17 @@ export function Together({
           finishBy={goal.finishBy ?? undefined}
           checkInDay={goal.checkInDay ?? undefined}
           nudgeMe={!!goal.nudgeMe}
-          save={({ shot, watchers: _, daily: __, ...fields }) =>
+          tag={goal.tag}
+          tags={tags}
+          save={({ shot, watchers: _, daily: __, tag, ...fields }) =>
             save(
               () =>
-                withPhotos([shot], [goal.photo?.path], ([photo]) =>
-                  backend.editGoal(goal.id, { ...fields, photo }),
-                ),
+                withPhotos([shot], [goal.photo?.path], async ([photo]) => {
+                  // First, so a failure here leaves the photo out of it.
+                  const clean = cleanTag(tag, tags);
+                  if (clean !== (goal.tag ?? '')) await backend.markGoal(goal.id, { tag: clean });
+                  await backend.editGoal(goal.id, { ...fields, photo });
+                }),
               'detail',
             )
           }
@@ -879,6 +895,7 @@ export function Together({
               run(async () => {
                 await backend.deleteAccount();
                 box().removeItem(seenKey);
+                box().removeItem(sortKey);
                 box().removeItem(introKey);
                 deleted();
               })
@@ -914,6 +931,11 @@ export function Together({
             {goal.mine && checkInText(goal, week, dayOf(new Date())) && (
               <Label kind="label" color={c.muted}>
                 {checkInText(goal, week, dayOf(new Date()))}
+              </Label>
+            )}
+            {!!goal.tag && (
+              <Label kind="label" color={c.muted}>
+                Tag: {goal.tag}
               </Label>
             )}
           </View>
@@ -967,6 +989,7 @@ export function Together({
               </Label>
             </View>
           )}
+          {goal.mine && <PinToggle pinned={goal.pinned} busy={busy} mark={(marks) => organize(goal.id, marks)} />}
           {goal.mine && (
             <View style={ui.block}>
               <Label kind="heading">Share with a pal</Label>
@@ -1330,6 +1353,8 @@ export function Together({
           notice={notice}
           back={leave}
           mark={(day, yes) => act(() => backend.markGroupGoal(together.id, day, yes))}
+          tags={tags}
+          organize={(marks) => organize(together.id, marks)}
           edit={() => go('groupGoalForm')}
           remove={() =>
             save(async () => {
@@ -1354,8 +1379,8 @@ export function Together({
           busy={busy}
           notice={notice}
           back={() => go(together ? 'groupGoalPage' : 'group')}
-          // Only a goal of your own has a check-in day.
-          save={({ shot, watchers: _, daily, checkInDay: __, nudgeMe: ___, ...fields }) =>
+          // Only a goal of your own has a check-in day, and each person tags this one on its page.
+          save={({ shot, watchers: _, daily, checkInDay: __, nudgeMe: ___, tag: ____, ...fields }) =>
             save(
               () =>
                 withPhotos([shot], [together?.photo?.path], async ([photo]) => {
@@ -1482,6 +1507,12 @@ export function Together({
             {...props}
             together={groupGoals}
             list={asList}
+            sort={sort}
+            setSort={(next) => {
+              setSort(next);
+              box().setItem(sortKey, next);
+            }}
+            organize={organize}
             change={() => setAsList(!asList)}
             edit={(id) => begin(id, 'edit')}
             network={() => go('friends')}
@@ -1598,8 +1629,12 @@ function GoalForm({
   back,
   save,
   group,
+  tags = [],
   ...initial
 }: FormProps & {
+  // The tags you already use, for a goal of your own.
+  tags?: string[];
+  tag?: string;
   // The group's name, for a goal everyone in it does.
   group?: string;
   // Set for a new goal, which can be shared right away.
@@ -1615,7 +1650,7 @@ function GoalForm({
   finishBy?: string;
   checkInDay?: number;
   nudgeMe?: boolean;
-  save: (fields: Omit<GoalFields, 'photo'> & { shot?: Shot; watchers: Watchers }) => void;
+  save: (fields: Omit<GoalFields, 'photo'> & { shot?: Shot; watchers: Watchers; tag: string }) => void;
 }) {
   const [watchers, setWatchers] = useState<Watchers>({ pals: [], groups: [] });
   const background = useBackground(initial.photo, 'card', initial.fade);
@@ -1623,6 +1658,7 @@ function GoalForm({
   const [checkInDay, setCheckInDay] = useState(initial.checkInDay);
   const [nudgeMe, setNudgeMe] = useState(initial.nudgeMe ?? true);
   const [daily, setDaily] = useState(!!initial.daily);
+  const [tag, setTag] = useState(initial.tag ?? '');
   const [title, setTitle] = useState(initial.title);
   const [target, setTarget] = useState(initial.target ?? '');
   const [color, setColor] = useState(initial.color);
@@ -1672,6 +1708,7 @@ function GoalForm({
         <CheckInDay value={checkInDay} set={setCheckInDay} nudgeMe={nudgeMe} setNudgeMe={setNudgeMe} />
       )}
       <FinishBy value={finishBy} set={setFinishBy} />
+      {!group && <TagPicker value={tag} set={setTag} tags={tags} />}
       <CardLook title={title} color={color} setColor={setColor} background={practicing ? undefined : background} />
       {home && <Sharing daily={daily} home={home} value={watchers} set={setWatchers} />}
       {notice}
@@ -1679,7 +1716,7 @@ function GoalForm({
         primary
         label={exists ? 'Save changes' : 'Create goal'}
         disabled={busy || !title.trim()}
-        onPress={() => save({ title: title.trim(), target: target.trim(), color, daily, fade: background.fade, finishBy: finishBy ?? null, checkInDay: daily ? null : (checkInDay ?? null), nudgeMe: !daily && nudgeMe, shot: background.photo && { ...background.photo, frame: 'card' }, watchers })}
+        onPress={() => save({ title: title.trim(), target: target.trim(), color, daily, fade: background.fade, finishBy: finishBy ?? null, checkInDay: daily ? null : (checkInDay ?? null), nudgeMe: !daily && nudgeMe, shot: background.photo && { ...background.photo, frame: 'card' }, watchers, tag })}
       />
     </Page>
   );

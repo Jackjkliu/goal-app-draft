@@ -1,9 +1,10 @@
 import type { Photo } from './backend';
+import type { Marks } from './order';
 import { dayRun } from './days.ts';
 import { streak } from './weeks.ts';
 
 // A goal a whole group does together. Days are dates, or Mondays for a weekly goal.
-export type GroupGoal = {
+export type GroupGoal = Marks & {
   id: string;
   group: string;
   // Null once their account is gone.

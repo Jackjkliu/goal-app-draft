@@ -54,6 +54,11 @@ const topics: { title: string; items: [question: string, ...answer: string[]][] 
     title: 'Goals',
     items: [
       [
+        'How do I organize my goals?',
+        'On Me, tap Sort to order them by tag, or to put dailies, weeklies or group goals first. This phone remembers your choice.',
+        'Tap the pin on a goal to keep it at the top in every order. To give one a tag, open it and tap the pencil. For a group goal, the tag is on its page. Only you can see your tags and pins.',
+      ],
+      [
         'What counts as a goal reached?',
         'Every weekly check-in where you say you met your target. Reaching the same goal three weeks in a row counts as 3 times. Daily goals and group goals aren’t included.',
       ],
