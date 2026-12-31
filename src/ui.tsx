@@ -93,11 +93,13 @@ export function Label({
   color,
   kind = 'body',
   lines,
+  center,
 }: {
   children: ReactNode;
   color?: string;
   kind?: keyof typeof size;
   lines?: number;
+  center?: boolean;
 }) {
   const c = usePalette(),
     f = useType();
@@ -114,6 +116,7 @@ export function Label({
           fontVariant: serif ? undefined : ['tabular-nums'],
           lineHeight: Math.ceil(size[kind] * 1.28),
           flexShrink: 1,
+          textAlign: center ? 'center' : undefined,
         },
         edged && textEdge,
       ]}

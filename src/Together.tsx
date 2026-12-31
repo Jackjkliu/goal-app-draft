@@ -30,7 +30,7 @@ import { Social, Switcher } from './NetworkUI';
 import { Nudge } from './Nudge';
 import { NudgeHistory, NudgeWords } from './NudgeHistory';
 import { toJpeg } from './photos';
-import { Look, NoticeToggles, Toggle } from './Settings';
+import { Look, NoticeToggles, RoomLook, Toggle } from './Settings';
 import { GroupForm, GroupGoal, GroupList, GroupPage, GroupSettings } from './SharedGroups';
 import {
   Face,
@@ -523,6 +523,7 @@ export function Together({
           back={() => go('list')}
           action={<Button compact icon="help" label="How it works" onPress={() => go('help')} />}
         >
+          <RoomLook />
           <Look />
           {!practicing && (
             <View style={[ui.panel, { backgroundColor: c.surface }]}>

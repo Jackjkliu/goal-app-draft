@@ -11,13 +11,15 @@ import { groupCard, type GroupGoalActions } from './GroupGoals';
 import { groupRun } from './groupGoalRules';
 import { arrange, tagsOf, type Marks, type Sort } from './order';
 import { useReorder } from './Reveal';
+import { Room } from './Room';
+import { myPlants } from './roomRules';
 import { SortBar } from './Tags';
 import { feed, isNewCheckIn, latestNews, type Seen } from './news';
 import { Bell, Switcher, NewTag } from './NetworkUI';
 import { Identity } from './ProfileEditor';
 import { Reactions, groupOf } from './SharedGoal';
 import { Who, ZoomFace } from './SharedPeople';
-import { cardColor, isGoalColor, radius, space as s, usePalette } from './theme';
+import { cardColor, isGoalColor, radius, space as s, usePalette, usePreferences } from './theme';
 import { Button, Label, Pressable, TabTitle, fadeIn, ui } from './ui';
 import { checkInText, dayOf, finishText, missedWeek, streak, streakRisk, targetFor, weekLabel, weeksAgo } from './weeks';
 
@@ -409,6 +411,25 @@ export function MeTab({
     audience: ({ pals, groups }) => ({ pals, groups }),
   };
   const me = home.people[home.id] ?? { name: username };
+  const cozy = usePreferences().settings.view === 'Cozy';
+  const stats = (
+    <View style={[ui.tight, { paddingBottom: s.sm }]}>
+      <View style={ui.row}>
+        <Stat icon="flame" color={c.shared} label="Public streak" value={times(streak(home.streaks.shared, week), 'week')} />
+        <Stat private icon="flame" color={c.personal} label="Private streak" value={times(streak(home.streaks.private, week), 'week')} />
+      </View>
+      <View style={[ui.row, { minHeight: line }]}>
+        <DailyStreaks home={home} week={week} />
+        <Stat
+          icon="trophy"
+          color={home.reached ? c.trophy : c.muted}
+          label="Goals reached"
+          value={times(home.reached, 'time')}
+          detail="All time"
+        />
+      </View>
+    </View>
+  );
   return (
     <Tab
       title="Me"
@@ -427,6 +448,8 @@ export function MeTab({
         removeClippedSubviews={false}
         contentContainerStyle={{ paddingHorizontal: s.side, paddingBottom: s.wide, gap: s.lg }}
       >
+        {/* In Cozy the room comes first, and the numbers wait below the goals. */}
+        {cozy && <Room plants={myPlants(home.goals, week)} open={open} />}
         <View style={ui.tight}>
           <Identity
             data={{ ...me, username, goals: cards, friends: home.pals }}
@@ -448,22 +471,7 @@ export function MeTab({
             )}
           </View>
         </View>
-        <View style={[ui.tight, { paddingBottom: s.sm }]}>
-          <View style={ui.row}>
-            <Stat icon="flame" color={c.shared} label="Public streak" value={times(streak(home.streaks.shared, week), 'week')} />
-            <Stat private icon="flame" color={c.personal} label="Private streak" value={times(streak(home.streaks.private, week), 'week')} />
-          </View>
-          <View style={[ui.row, { minHeight: line }]}>
-            <DailyStreaks home={home} week={week} />
-            <Stat
-              icon="trophy"
-              color={home.reached ? c.trophy : c.muted}
-              label="Goals reached"
-              value={times(home.reached, 'time')}
-              detail="All time"
-            />
-          </View>
-        </View>
+        {!cozy && stats}
         {coach && <Button label="Think through a new goal" onPress={coach} />}
         {!cards.length && <NoGoals home={home} week={week} add={add} />}
         {all.length > 1 && <SortBar sort={sort} set={setSort} tagged={tagsOf(all).length > 0} />}
@@ -472,6 +480,7 @@ export function MeTab({
             <Card key={g.id} g={g} index={i} from={from} scroll={scroll} list={list} actions={actions} />
           ))}
         </Animated.View>
+        {cozy && stats}
       </Animated.ScrollView>
     </Tab>
   );

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useContext, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import type { GroupFields, Home } from './backend';
@@ -26,9 +26,11 @@ import { InviteLink } from './InviteLink';
 import { DailyTag } from './DailyGoal';
 import { DailySwitch, GroupDailies, type GroupDailyActions } from './GroupDailies';
 import { Toggle } from './Settings';
+import { Room } from './Room';
+import { housePlants } from './roomRules';
 import type { Reaction } from './rules';
-import { Face, Who } from './SharedPeople';
-import { cardColor, inkOn, isGoalColor, photo as shade, radius, space as s, usePalette } from './theme';
+import { Face, People, Who } from './SharedPeople';
+import { cardColor, faceColor, inkOn, isGoalColor, photo as shade, radius, space as s, usePalette, usePreferences } from './theme';
 import { Button, Field, Label, Page, Pressable, fadeIn, ui } from './ui';
 import { shiftWeek, weekLabel, weekRange, weeksAgo } from './weeks';
 
@@ -401,6 +403,8 @@ export function GroupPage({
   select: (tab: string) => void; group: Group; busy: boolean; notice: ReactNode; back: () => void }) {
   const [archive, showArchive] = useState(false);
   const c = usePalette();
+  const { view } = useContext(People);
+  const cozy = usePreferences().settings.view === 'Cozy';
   const people = active(group);
   const pair = people.length < 3;
   const mine = home.goals.find((g) => g.id === people.find((m) => m.id === home.id)?.goal);
@@ -511,6 +515,16 @@ export function GroupPage({
       />
       {tab === 'Feed' && (
         <>
+          {cozy && (
+            <Room
+              plants={housePlants(
+                group,
+                (id) => ({ name: nameOf(home, id), color: faceColor(personOf(home, id).name) }),
+                week,
+              )}
+              open={view}
+            />
+          )}
           {group.daily && <GroupDailies home={home} group={group} week={week} busy={busy} {...daily} />}
           <GroupGoalList home={home} group={group.id} {...goals} />
           <View style={[ui.panel, { backgroundColor: c.surface }]}>

@@ -6,7 +6,7 @@ import type { Invite, Me } from './backend';
 import { connect, practicing } from './connect';
 import { FontContext, useAppFonts } from './fonts';
 import { cleanName, nameProblem, nextStep, readCode, readInvite } from './joinRules';
-import { space as s, usePalette } from './theme';
+import { space as s, usePalette, usePreferences } from './theme';
 import { Together } from './Together';
 import { useAction } from './useAction';
 import { mondayOf } from './weeks';
@@ -76,6 +76,7 @@ function Flow() {
   // What's typed so far while getting an account back.
   const [code, setCode] = useState<string>();
   const { run, busy, message, setMessage } = useAction();
+  const { update } = usePreferences();
 
   async function look() {
     const [who, from] = await Promise.all([backend.me(), invite ? backend.peek(invite) : null]);
@@ -120,8 +121,10 @@ function Flow() {
       const worked = await backend.join(invite!, name, mondayOf(new Date()));
       // Also covers an earlier try that worked but whose reply was lost.
       const who = await backend.me();
-      if (who) setJoined(offer!);
-      else if (!worked) setMessage('This invite isn’t active anymore. Ask your friend for a new one.');
+      if (who) {
+        setJoined(offer!);
+        update({ view: 'Cozy' });
+      } else if (!worked) setMessage('This invite isn’t active anymore. Ask your friend for a new one.');
       finishInvite();
       setMe(who);
     });

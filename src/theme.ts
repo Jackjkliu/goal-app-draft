@@ -64,6 +64,27 @@ export const photo = {
   dusk: '#F0B990',
   water: '#679494',
 };
+// The Cozy room. The ink for writing on a wall is the usual text color, so keep walls close to
+// the background they replace.
+export const walls = {
+  linen: { name: 'Linen', light: '#EADCC4', dark: '#2E271D' },
+  sage: { name: 'Sage', light: '#CFDABD', dark: '#232B1F' },
+  blush: { name: 'Blush', light: '#EFD2C8', dark: '#35231E' },
+  dusk: { name: 'Dusk', light: '#CDD3E6', dark: '#222738' },
+};
+export type Wall = keyof typeof walls;
+export const furniture = {
+  light: { wood: '#B98A5E', edge: '#94693F', frame: '#FFFDF8', shade: '#00000014' },
+  dark: { wood: '#7A5839', edge: '#573D26', frame: '#4A4032', shade: '#00000033' },
+};
+export const plants = { leaf: '#6F8F52', deep: '#55733E', stem: '#7A6140', soil: '#4A3728', petal: '#FFF1B8', heart: '#DF8B32' };
+// Outside the window.
+export const skies = {
+  morning: { top: '#F6D3B3', low: '#FBEBCB', orb: '#FFF1B8', hill: '#A3BC7F' },
+  day: { top: '#A9D5EA', low: '#DDEFF2', orb: '#FFF1B8', hill: '#8FAE6E' },
+  evening: { top: '#8C7BB5', low: '#F0B990', orb: '#FBC75E', hill: '#5F7358' },
+  night: { top: '#1E2438', low: '#38405E', orb: '#F4EFE6', hill: '#262F2C' },
+};
 export const size = { display: 40, title: 28, heading: 20, body: 16, label: 13 };
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, side: 20, xl: 24, xxl: 32, wide: 48 };
 export const radius = { card: 24, input: 16, pill: 999 };
@@ -87,6 +108,9 @@ export const flames = {
 export type Flame = keyof typeof flames;
 export type Preferences = {
   mode: 'System' | 'Light' | 'Dark';
+  // Cozy adds the plant room. Basic leaves it out. Both show the same goals.
+  view: 'Basic' | 'Cozy';
+  wall: Wall;
   shared: Flame;
   personal: Flame;
   daily: Flame;
@@ -97,6 +121,9 @@ export type Preferences = {
 };
 export const defaults: Preferences = {
   mode: 'System',
+  // People who were here before Cozy keep what they know. Joining turns Cozy on.
+  view: 'Basic',
+  wall: 'linen',
   shared: 'ember',
   personal: 'aurora',
   daily: 'gold',

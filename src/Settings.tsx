@@ -15,7 +15,7 @@ import { Icon } from './Artwork';
 import { Label, Button, Page, ui } from './ui';
 import { Sharing } from './Forms';
 import { privateGoal } from './goalRules';
-import { flames, usePreferences, usePalette, space as s, radius, type Flame } from './theme';
+import { flames, usePreferences, usePalette, space as s, radius, walls, type Flame, type Wall } from './theme';
 import type { Draft, Goal } from './data';
 
 function ThemeButton() {
@@ -225,6 +225,57 @@ export function Look({ labels = previewLabels }: { labels?: typeof previewLabels
         <FlameGrid labels={labels} />
       </View>
     </>
+  );
+}
+
+// Cozy or Basic, and the color of the room's walls.
+export function RoomLook() {
+  const c = usePalette(),
+    { settings, update } = usePreferences();
+  const cozy = settings.view === 'Cozy';
+  return (
+    <View style={[ui.panel, { backgroundColor: c.surface }]}>
+      <Toggle title="Basic view" checked={!cozy} toggle={() => update({ view: cozy ? 'Basic' : 'Cozy' })} />
+      <Label kind="label" color={c.muted}>
+        {cozy
+          ? 'Your goals grow as plants in a room. Turn on Basic for just the goals and numbers.'
+          : 'Just your goals and numbers. Turn this off to see them grow as plants in a room.'}
+      </Label>
+      {cozy && (
+        <View style={ui.tight}>
+          <Label>Wall color</Label>
+          <View style={ui.row}>
+            {(Object.keys(walls) as Wall[]).map((key) => {
+              const selected = settings.wall === key;
+              return (
+                <Pressable
+                  key={key}
+                  accessibilityRole="button"
+                  accessibilityLabel={walls[key].name + ' walls'}
+                  aria-pressed={selected}
+                  accessibilityState={{ selected }}
+                  onPress={() => update({ wall: key })}
+                  style={[
+                    ui.fill,
+                    {
+                      minHeight: 56,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      borderRadius: radius.input,
+                      borderWidth: 2,
+                      borderColor: selected ? c.text : c.surface,
+                      backgroundColor: walls[key][c.isDark ? 'dark' : 'light'],
+                    },
+                  ]}
+                >
+                  <Label kind="label">{walls[key].name}</Label>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      )}
+    </View>
   );
 }
 
