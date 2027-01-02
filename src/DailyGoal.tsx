@@ -50,6 +50,27 @@ export function ProudDay({ entry }: { entry: GoalDay }) {
   );
 }
 
+// What a weekly goal keeps from when it was daily.
+export function PastDays({ goal }: { goal: SharedGoal }) {
+  const c = usePalette();
+  const days = goal.days ?? [];
+  if (!goal.mine || goal.daily || !days.length) return null;
+  const best = bestRun(days.map((d) => d.day));
+  const earned = badges.filter((n) => n <= best).length;
+  return (
+    <View style={ui.tight}>
+      <Label kind="heading">When it was daily</Label>
+      <Label>
+        {days.length === 1 ? '1 day done' : days.length + ' days done'} · Best streak {best === 1 ? '1 day' : best + ' days'}
+        {earned ? ` · ${earned} ${earned === 1 ? 'badge' : 'badges'}` : ''}
+      </Label>
+      <Label kind="label" color={c.muted}>
+        Saved for if you switch it back to daily.
+      </Label>
+    </View>
+  );
+}
+
 type Actions = {
   tick: (day: string, yes: boolean) => void;
   // Null takes the day back.

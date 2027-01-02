@@ -20,7 +20,9 @@ import { GroupGoalPage } from './GroupGoals';
 import { asSort, cleanTag, tagsOf, type Marks } from './order';
 import { PinToggle, TagPicker } from './Tags';
 import { didIt, mayChange, periodOf } from './groupGoalRules';
-import { DailyPanel, DailyTag } from './DailyGoal';
+import { DailyPanel, DailyTag, PastDays } from './DailyGoal';
+import { Reveal } from './Reveal';
+import { otherAim, switchText } from './switchRules';
 import { CardLook, CheckInDay, FinishBy, useBackground } from './GoalLook';
 import { InviteLink } from './InviteLink';
 import { inviteLink, inviteMessage } from './joinRules';
@@ -491,7 +493,8 @@ export function Together({
           target={goal.target}
           color={colorOf(goal)}
           // After a check-in, the weekly target comes from its next step instead.
-          started={goal.checkIns.some((e) => e.week < week)}
+          started={!goal.daily && goal.checkIns.some((e) => e.week < week)}
+          switching={{ ...switchText(goal, home!, week, dayOf(new Date())), aim: otherAim(goal, week) }}
           busy={busy}
           notice={notice}
           back={() => go('detail')}
@@ -502,14 +505,16 @@ export function Together({
           nudgeMe={!!goal.nudgeMe}
           tag={goal.tag}
           tags={tags}
-          save={({ shot, watchers: _, daily: __, tag, ...fields }) =>
+          save={({ shot, watchers: _, daily, tag, target, ...fields }) =>
             save(
               () =>
                 withPhotos([shot], [goal.photo?.path], async ([photo]) => {
                   // First, so a failure here leaves the photo out of it.
                   const clean = cleanTag(tag, tags);
                   if (clean !== (goal.tag ?? '')) await backend.markGoal(goal.id, { tag: clean });
-                  await backend.editGoal(goal.id, { ...fields, photo });
+                  const switched = !!daily !== !!goal.daily;
+                  if (switched) await backend.switchGoal(goal.id, !!daily, target);
+                  await backend.editGoal(goal.id, { ...fields, target: switched ? undefined : target, photo });
                 }),
               'detail',
             )
@@ -838,8 +843,10 @@ export function Together({
         />
       );
     if (screen === 'deleteGoal' && goal) {
-      const count = goal.daily ? (goal.days?.length ?? 0) : goal.checkIns.length;
-      const kind = goal.daily ? 'day' : 'check-in';
+      // A goal that was switched has both.
+      const kept = ([[goal.checkIns.length, 'check-in'], [goal.days?.length ?? 0, 'day']] as const)
+        .filter(([n]) => n)
+        .map(([n, kind]) => (n === 1 ? 'its ' + kind : `all ${n} of its ${kind}s`));
       const names = audience(goal, home!);
       const inGroups = home!.groups
         .filter((g) => g.members.some((m) => m.id === home!.id && !m.left && m.goal === goal.id) || g.dailies.some((d) => d.goal === goal.id))
@@ -850,7 +857,7 @@ export function Together({
           <Label kind="title">Are you sure?</Label>
           <Label>
             “{goal.title}”
-            {count ? ` and ${count === 1 ? 'its ' + kind : `all ${count} of its ${kind}s`}` : ''} will be
+            {kept.length > 1 ? `, ${kept.join(' and ')}` : kept.length ? ' and ' + kept[0] : ''} will be
             deleted for good. You can’t undo this.
           </Label>
           {names.length > 0 && <Label>It will also disappear for {names.join(', ')}.</Label>}
@@ -1099,10 +1106,11 @@ export function Together({
               remove={(idea) => act(() => backend.removeIdea(idea))}
             />
           )}
-          {!goal.daily && <Entries key={goal.id} home={home!} goal={goal} week={week} check={() => {
+          {(!goal.daily || goal.checkIns.length > 0) && <Entries key={goal.id + !!goal.daily} earlier={goal.daily} home={home!} goal={goal} week={week} check={() => {
             setToNext(true);
             go('check');
           }} />}
+          <PastDays goal={goal} />
           {goal.mine && <Button label="Delete goal" disabled={busy} onPress={() => go('deleteGoal')} />}
         </Page>
       );
@@ -1630,8 +1638,11 @@ function GoalForm({
   save,
   group,
   tags = [],
+  switching,
   ...initial
 }: FormProps & {
+  // For a goal that exists: what switching it between weekly and daily means.
+  switching?: ReturnType<typeof switchText> & { aim: ReturnType<typeof otherAim> };
   // The tags you already use, for a goal of your own.
   tags?: string[];
   tag?: string;
@@ -1660,9 +1671,23 @@ function GoalForm({
   const [daily, setDaily] = useState(!!initial.daily);
   const [tag, setTag] = useState(initial.tag ?? '');
   const [title, setTitle] = useState(initial.title);
-  const [target, setTarget] = useState(initial.target ?? '');
+  // A day and a week aim for different things, so each keeps its own words.
+  const [here, setHere] = useState(initial.target ?? '');
+  const [there, setThere] = useState(switching?.aim.text ?? '');
+  const switched = !!switching && daily !== !!initial.daily;
+  const target = switched ? there : here;
   const [color, setColor] = useState(initial.color);
   const c = usePalette();
+  const aim = (
+    <Animated.View key={daily ? 'day' : 'week'} entering={fadeIn()}>
+      <Field
+        label={group ? 'It counts when you… (optional)' : switched ? switching.aim.label : daily ? 'What makes a good day?' : 'This week’s target'}
+        placeholder={group ? 'Ex. Finish 3 hours with your phone away' : daily ? 'Ex. Stay under my calorie goal' : 'What would progress look like?'}
+        value={target}
+        set={switched ? setThere : setHere}
+      />
+    </Animated.View>
+  );
   if (background.cropping) return background.cropping;
   return (
     <Page title={group ? (exists ? 'Edit group goal' : 'Add group goal') : exists ? 'Edit goal' : 'Add goal'} back={back}>
@@ -1675,7 +1700,7 @@ function GoalForm({
         label={group ? 'Our goal' : 'My goal'}
         placeholder={group ? 'Ex. Study at least 30 minutes' : 'What do you want to achieve?'}
         value={title} set={setTitle} />
-      {!exists && (
+      {!(exists && (group || practicing)) && (
         <View style={ui.tight}>
           {!practicing && (
             <Switcher
@@ -1687,25 +1712,35 @@ function GoalForm({
               }}
             />
           )}
-          <Label kind="label" color={c.muted}>
-            {group
-              ? `Each person taps once ${daily ? 'a day' : 'a week'} when they’ve done it. You can’t switch this later.`
-              : daily
-              ? 'For habits. Tap once on each day you do it to build a run and earn badges. You can’t switch this later.'
-              : 'A goal can take as long as you need. You’ll set a small target and check in each week.'}
-          </Label>
+          <Animated.View key={daily ? 'day' : 'week'} entering={fadeIn()}>
+            <Label kind="label" color={c.muted}>
+              {group
+                ? `Each person taps once ${daily ? 'a day' : 'a week'} when they’ve done it. You can’t switch this later.`
+                : daily
+                ? 'For habits. Tap once on each day you do it to build a run and earn badges.'
+                : 'A goal can take as long as you need. You’ll set a small target and check in each week.'}
+            </Label>
+          </Animated.View>
         </View>
       )}
-      {!started && (
-        <Field
-          label={group ? 'It counts when you… (optional)' : daily ? 'What makes a good day?' : 'This week’s target'}
-          placeholder={group ? 'Ex. Finish 3 hours with your phone away' : daily ? 'Ex. Stay under my calorie goal' : 'What would progress look like?'}
-          value={target}
-          set={setTarget}
-        />
+      {switching && (
+        <Reveal on={switched}>
+          <View style={ui.block}>
+            <View style={[ui.panel, { backgroundColor: c.surface }]}>
+              <Label kind="heading">{initial.daily ? 'Switching to weekly' : 'Switching to daily'}</Label>
+              {switching.notes.map((note) => (
+                <Label key={note}>{note}</Label>
+              ))}
+            </View>
+            {switching.risk && <StreakRisk text={switching.risk} />}
+          </View>
+        </Reveal>
       )}
-      {!group && !daily && (
-        <CheckInDay value={checkInDay} set={setCheckInDay} nudgeMe={nudgeMe} setNudgeMe={setNudgeMe} />
+      {started ? <Reveal on={switched}>{aim}</Reveal> : aim}
+      {!group && (
+        <Reveal on={!daily}>
+          <CheckInDay value={checkInDay} set={setCheckInDay} nudgeMe={nudgeMe} setNudgeMe={setNudgeMe} />
+        </Reveal>
       )}
       <FinishBy value={finishBy} set={setFinishBy} />
       {!group && <TagPicker value={tag} set={setTag} tags={tags} />}
@@ -1714,9 +1749,9 @@ function GoalForm({
       {notice}
       <Button
         primary
-        label={exists ? 'Save changes' : 'Create goal'}
+        label={switched ? `Save and switch to ${daily ? 'daily' : 'weekly'}` : exists ? 'Save changes' : 'Create goal'}
         disabled={busy || !title.trim()}
-        onPress={() => save({ title: title.trim(), target: target.trim(), color, daily, fade: background.fade, finishBy: finishBy ?? null, checkInDay: daily ? null : (checkInDay ?? null), nudgeMe: !daily && nudgeMe, shot: background.photo && { ...background.photo, frame: 'card' }, watchers, tag })}
+        onPress={() => save({ title: title.trim(), target: target.trim(), color, daily, fade: background.fade, finishBy: finishBy ?? null, ...(daily && exists ? {} : { checkInDay: daily ? null : (checkInDay ?? null), nudgeMe: !daily && nudgeMe }), shot: background.photo && { ...background.photo, frame: 'card' }, watchers, tag })}
       />
     </Page>
   );

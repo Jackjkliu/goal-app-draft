@@ -16,6 +16,8 @@ export function isPublicKey(key: string) {
 }
 
 // Like crypto.randomUUID, which is missing when a phone opens the preview over plain http.
+const later = (a?: string, b?: string | null) => (a && b && Date.parse(b) > Date.parse(a) ? b : a);
+
 function randomId() {
   const hex = [...crypto.getRandomValues(new Uint8Array(16))].map((n) => n.toString(16).padStart(2, '0'));
   return hex.join('').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
@@ -135,7 +137,7 @@ export function supabaseBackend(
       const [goals, people, weeks, pals, social, notices, kept, known, codes, together, mutes, organized] = await Promise.all([
         db
           .from('goals')
-          .select('id, title, target, color, photo, owner, entries(week_start, created_at, text, met, next, photo, entry_reactions(person, kind)), goal_shares(pal, shared_at), created_at, check_in_day, nudge_me, finish_by, photo_fade, daily, goal_days(day, note, shared, run), ideas_open, all_pals, goal_ideas(id, person, text, liked, created_at, idea_votes(person))')
+          .select('id, title, target, color, photo, owner, entries(week_start, created_at, text, met, next, photo, entry_reactions(person, kind)), goal_shares(pal, shared_at), created_at, check_in_day, nudge_me, finish_by, photo_fade, daily, switched_at, other_target, goal_days(day, note, shared, run), ideas_open, all_pals, goal_ideas(id, person, text, liked, created_at, idea_votes(person))')
           .order('created_at'),
         db.from('profiles').select('id, username, avatar, cover').order('username'),
         db.from('active_weeks').select('week_start, was_shared, was_private, reached').order('week_start', { ascending: false }),
@@ -235,8 +237,9 @@ export function supabaseBackend(
           muted: muted.has(g.id),
           ...marks.get(g.id),
           // A pal can't see earlier check-ins, so for them it starts at the sharing.
-          since: g.owner === who.id ? g.created_at : g.goal_shares.find((share) => share.pal === who.id)?.shared_at,
+          since: later(g.owner === who.id ? g.created_at : g.goal_shares.find((share) => share.pal === who.id)?.shared_at, g.switched_at),
           daily: g.daily,
+          otherTarget: g.other_target,
           days: [...g.goal_days].sort((a, b) => b.day.localeCompare(a.day)),
           ideasOpen: g.ideas_open,
           allPals: g.all_pals,
@@ -267,6 +270,7 @@ export function supabaseBackend(
         .eq('id', goal);
       if (error) throw error;
     },
+    switchGoal: (goal, daily, target) => call('switch_goal', { goal, to_daily: daily, aim: target }),
     async checkIn(goal, { week, ...entry }) {
       let { error } = await db.from('entries').insert({ goal_id: goal, week_start: week, ...entry });
       // Already checked in this week, so change that one.

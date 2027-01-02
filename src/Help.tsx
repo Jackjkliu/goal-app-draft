@@ -59,6 +59,12 @@ const topics: { title: string; items: [question: string, ...answer: string[]][] 
         'Tap the pin on a goal to keep it at the top in every order. To give one a tag, open it and tap the pencil. For a group goal, the tag is on its page. Only you can see your tags and pins.',
       ],
       [
+        'Can I change a goal from weekly to daily?',
+        'Yes, and back again. Open the goal, tap the pencil and choose Weekly or Daily. Your check-ins, days and badges are all kept.',
+        'The two streaks stay separate. Check-ins count toward your weekly streak, and days count toward that goal’s daily streak. Days between switches still count as missed.',
+        'If you picked the goal for a group, you’ll need to pick another one there. Points you’ve earned stay. A goal the whole group shares can’t be switched.',
+      ],
+      [
         'What counts as a goal reached?',
         'Every weekly check-in where you say you met your target. Reaching the same goal three weeks in a row counts as 3 times. Daily goals and group goals aren’t included.',
       ],

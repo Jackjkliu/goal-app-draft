@@ -51,7 +51,8 @@ const asCard = (goal: SharedGoal, home: Home, week: string): Goal => ({
   tag: goal.tag,
   pinned: goal.pinned,
   ...viewers(goal, home),
-  entries: goal.checkIns.map(({ photo: _, reactions: __, ...entry }) => ({ ...entry, week: weeksAgo(entry.week, week) })),
+  // Check-ins from before it was daily stay on its own page.
+  entries: (goal.daily ? [] : goal.checkIns).map(({ photo: _, reactions: __, ...entry }) => ({ ...entry, week: weeksAgo(entry.week, week) })),
 });
 
 function Tab({ title, actions, children }: { title: string; actions: ReactNode; children: ReactNode }) {
@@ -188,10 +189,10 @@ export function GoalsTab({
           <Label color={c.muted}>Check-ins from you and your pals will appear here.</Label>
         )}
         {feed(home.goals, seen, week).map((g) => {
-          const latest = g.checkIns[0];
+          const latest = g.daily ? undefined : g.checkIns[0];
           const isNew = !g.mine && !g.muted && isNewCheckIn(latestNews(g), seen[g.id]);
           const target = g.daily ? '' : targetFor(g, week);
-          const proud = g.days?.find((d) => d.shared);
+          const proud = g.daily && g.days?.find((d) => d.shared);
           const when = g.mine && checkInText(g, week, dayOf(new Date()));
           return (
             <View key={g.id} style={[ui.panel, { backgroundColor: c.surface }]}>
@@ -629,8 +630,8 @@ export function TheirGoals({ home, id, week, open, nudge }: {
   const goals = home.goals.filter((g) => g.ownerId === id);
   if (!goals.length) return <Label color={c.muted}>No goals shared with you yet.</Label>;
   return goals.map((g) => {
-    const latest = g.checkIns[0];
-    const proud = g.days?.find((d) => d.shared);
+    const latest = g.daily ? undefined : g.checkIns[0];
+    const proud = g.daily && g.days?.find((d) => d.shared);
     return (
       <View key={g.id} style={[ui.panel, { backgroundColor: c.surface }]}>
         <Label kind="label" color={c.muted}>

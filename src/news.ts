@@ -3,11 +3,14 @@ import type { CheckIn, SharedGoal } from './backend.ts';
 // The newest check-in this person has opened, for each pal's goal.
 export type Seen = Record<string, CheckIn>;
 
+// A goal that switched between weekly and daily can show older news again.
+const when = (entry: CheckIn) => entry.at?.slice(0, 10) ?? entry.week;
+
 // Whether a pal's newest check-in should show the New badge.
 export function isNewCheckIn(latest: CheckIn | undefined, lastSeen: CheckIn | undefined): boolean {
   if (!latest) return false;
   if (!lastSeen) return true;
-  return latest.week !== lastSeen.week;
+  return latest.week !== lastSeen.week && when(latest) >= when(lastSeen);
 }
 
 // A goal's newest news. On a daily goal that's the latest day its owner shared.

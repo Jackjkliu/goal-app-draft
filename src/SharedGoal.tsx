@@ -57,20 +57,22 @@ export function Reactions({
 }
 
 // One button per week. Tapping one opens what happened then.
-export function Entries({ home, goal, week, check }: {
+export function Entries({ home, goal, week, check, earlier }: {
   home: Home;
   goal: SharedGoal;
   week: string;
   // Opens this week's check-in at next week's target.
   check: () => void;
+  // From before the goal was daily, so they're only for reading.
+  earlier?: boolean;
 }) {
   const latest = goal.checkIns[0]?.week;
   // Follows the newest week until someone picks another. Null means all closed.
   const [picked, pick] = useState<string | null>();
-  const open = picked === undefined ? latest : picked;
+  const open = picked === undefined ? (earlier ? null : latest) : picked;
   const entry = goal.checkIns.find((e) => e.week === open);
   // Pals can't see every earlier week, so theirs could name the wrong target.
-  const target = goal.mine && entry && targetFor(goal, entry.week);
+  const target = goal.mine && entry && targetFor(earlier ? { ...goal, target: goal.otherTarget ?? '' } : goal, entry.week);
   const c = usePalette();
   const reduced = useReducedMotion();
   const words = entry && (
@@ -87,7 +89,7 @@ export function Entries({ home, goal, week, check }: {
   );
   return (
     <View style={ui.block}>
-      <Label kind="heading">Check-ins</Label>
+      <Label kind="heading">{earlier ? 'Earlier weekly check-ins' : 'Check-ins'}</Label>
       {!latest && (
         <Label color={c.muted}>
           {goal.mine ? 'Your first check-in will appear here.' : 'No check-ins to show yet.'}
@@ -125,7 +127,7 @@ export function Entries({ home, goal, week, check }: {
             </View>
           )}
           {/* Only this week can still change. */}
-          {goal.mine && entry.week === week ? (
+          {goal.mine && !earlier && entry.week === week ? (
             <Pressable accessibilityRole="button" accessibilityLabel="Edit this check-in" onPress={check} style={ui.row}>
               <View style={[ui.fill, ui.tight]}>{words}</View>
               <Icon name="right" color={c.muted} n={20} />

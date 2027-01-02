@@ -63,11 +63,13 @@ export type SharedGoal = Marks & {
   nudgeMe?: boolean;
   // Someone else's goal that you don't want updates about. They aren't told.
   muted?: boolean;
-  // When it was made, or when it was shared with you.
+  // When it was made, shared with you or last switched between weekly and daily.
   since?: string;
   // Ticked off day by day, instead of a weekly check-in. Newest day first.
   daily?: boolean;
   days?: GoalDay[];
+  // What it aimed for as the other kind, if it has been switched.
+  otherTarget?: string;
   // Whether the owner asked for ideas, and the ones so far, oldest first.
   ideasOpen?: boolean;
   // Pals added later will see it too.
@@ -136,7 +138,10 @@ export type Backend = {
   home(): Promise<Home>;
   // Resolves to the new goal's id.
   addGoal(fields: GoalFields): Promise<string>;
-  editGoal(goal: string, fields: GoalFields): Promise<void>;
+  // Anything left out stays as it was.
+  editGoal(goal: string, fields: Omit<GoalFields, 'target' | 'daily'> & { target?: string }): Promise<void>;
+  // Between weekly and daily. All history stays, and it leaves the groups it was picked for.
+  switchGoal(goal: string, daily: boolean, target: string): Promise<void>;
   // Replaces an earlier check-in for the same week.
   checkIn(goal: string, entry: CheckInFields): Promise<void>;
   share(goal: string, pal: string, fromWeek: string): Promise<void>;
@@ -257,6 +262,7 @@ export function practiceBackend(box: Box): Backend {
     readNotices: async () => {},
     clearNotices: async () => {},
     muteGoal: needsServer,
+    switchGoal: needsServer,
     markGoal: async (id, marks) => change(id, () => marks),
     createGroup: needsServer,
     editGroup: needsServer,
@@ -333,7 +339,7 @@ export function practiceBackend(box: Box): Backend {
     editGoal: async (id, { title, target, color, finishBy, checkInDay, nudgeMe }) =>
       change(id, (g) => ({
         title,
-        target,
+        target: target ?? g.target,
         color,
         finishBy: finishBy === undefined ? g.finishBy : finishBy,
         checkInDay: checkInDay === undefined ? g.checkInDay : checkInDay,
